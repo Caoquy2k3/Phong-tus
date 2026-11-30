@@ -77,23 +77,18 @@
     </div>
 
 <script>
-/* ==== KEY SYSTEM v5 (bind cứng 1 máy + JSON API cho bên ngoài) ====
+/* ==== KEY SYSTEM v6 (bind cứng 1 máy + phát trạng thái ra ngoài) ====
    - ?ma=KEY hợp lệ + CHƯA bind máy nào  -> bind vào máy hiện tại
    - ?ma=KEY đã bind máy khác            -> TỪ CHỐI (khóa)
    - ?ma=KEY đã bind đúng máy này         -> OK nếu còn hạn
    - Không có ?ma                         -> dùng key riêng của máy
    - Hết hạn 7h -> tự tạo key mới cho máy
 
-   ==== JSON API (cho bên ngoài dùng) ====
-   * window.KeyJSON.get()        -> trả về object JSON trạng thái hiện tại
-   * window.KeyJSON.getStr()     -> trả về string JSON
-   * window.KeyJSON.set(json)    -> ghi đè bằng JSON (object hoặc string)
-   * window.KeyJSON.onChange(cb) -> đăng ký callback khi key đổi
-   * window.KeyJSON.request()    -> trigger phát JSON qua postMessage
-   * window.KeyJSON.listen(port) -> lắng nghe qua postMessage (nếu dùng iframe)
-
-   * localStorage event "keysystem_json_request" -> phát JSON ra
-   * localStorage event "keysystem_json_set"     -> set JSON từ bên ngoài
+   ==== PHÁT TRẠNG THÁI CHO BÊN NGOÀI ====
+   * localStorage "keysystem_status" -> JSON trạng thái, cập nhật mỗi 1s
+   * window.addEventListener('storage') ở trang khác -> đọc được ngay
+   * postMessage: parent có thể gửi { type: "KEYSYSTEM_JSON_GET" } -> nhận { type: "KEYSYSTEM_JSON", payload }
+   * Tự phát { type: "KEYSYSTEM_JSON", payload } mỗi khi key đổi (cho iframe parent)
 ==================================================================*/
 (function(){
   const PREFIX = "PHONG-TUS-";
@@ -103,6 +98,7 @@
   const STORAGE_CURRENT = "currentKey_v4";
   const STORAGE_DEVICE = "deviceId_v1";
   const STORAGE_BINDINGS = "keyBindings_v1";
+  const STORAGE_STATUS = "keysystem_status";
 
   /* ---------- Device ID ---------- */
   function uuidv4(){
@@ -135,7 +131,7 @@
     return typeof k === "string" && k.startsWith(PREFIX) && k.length === (PREFIX.length + RANDOM_LEN);
   }
 
-  /* ---------- Bindings store ---------- */
+  /* ---------- Bindings ---------- */
   function loadBindings(){
     try {
       const raw = localStorage.getItem(STORAGE_BINDINGS);
@@ -161,7 +157,7 @@
     if (all[key]) { delete all[key]; saveBindings(all); }
   }
 
-  /* ---------- Current key storage ---------- */
+  /* ---------- Current key ---------- */
   function loadCurrent(){
     try {
       const raw = localStorage.getItem(STORAGE_CURRENT);
@@ -201,40 +197,6 @@
   let currentRecord = null;
   let lockedOut = false;
 
-  /* ---------- onChange callbacks ---------- */
-  const changeCallbacks = [];
-  function notifyChange(){
-    const state = buildState();
-    changeCallbacks.forEach(function(cb){
-      try { cb(state); } catch(e){}
-    });
-    // phát postMessage cho parent (nếu chạy trong iframe)
-    try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: "KEYSYSTEM_JSON", payload: state }, "*");
-      }
-    } catch(e){}
-  }
-
-  function buildState(){
-    return {
-      meta: {
-        app: "KeySystem",
-        version: "v5",
-        time: new Date().toISOString(),
-        deviceId: DEVICE_ID
-      },
-      key: currentRecord ? currentRecord.key : null,
-      deviceId: currentRecord ? currentRecord.deviceId : null,
-      expiresAt: currentRecord ? currentRecord.expiresAt : null,
-      expiresAtLocal: currentRecord ? new Date(currentRecord.expiresAt).toLocaleString('vi-VN') : null,
-      remainingMs: currentRecord ? Math.max(0, currentRecord.expiresAt - Date.now()) : 0,
-      lockedOut: lockedOut,
-      valid: !lockedOut && currentRecord && currentRecord.expiresAt > Date.now(),
-      bindings: loadBindings()
-    };
-  }
-
   function formatRemaining(ms){
     if (ms <= 0) return "0s";
     const totalSec = Math.floor(ms/1000);
@@ -246,7 +208,48 @@
     return `${s}s`;
   }
 
-  /* ---------- Resolve key ---------- */
+  /* ---------- Build state ---------- */
+  function buildState(){
+    const now = Date.now();
+    const expired = lockedOut || !currentRecord || currentRecord.expiresAt <= now;
+    const remainMs = currentRecord ? Math.max(0, currentRecord.expiresAt - now) : 0;
+    return {
+      meta: {
+        app: "KeySystem",
+        version: "v6",
+        updatedAt: now,
+        updatedAtLocal: new Date(now).toLocaleString('vi-VN')
+      },
+      key: currentRecord ? currentRecord.key : null,
+      deviceId: currentRecord ? currentRecord.deviceId : null,
+      expiresAt: currentRecord ? currentRecord.expiresAt : null,
+      expiresAtLocal: currentRecord ? new Date(currentRecord.expiresAt).toLocaleString('vi-VN') : null,
+      remainingMs: remainMs,
+      remainingText: formatRemaining(remainMs),
+      expired: expired,
+      lockedOut: lockedOut,
+      valid: !expired,
+      reason: lockedOut ? "Key thuộc máy khác" : (expired ? "Key đã hết hạn" : null)
+    };
+  }
+
+  /* ---------- Phát trạng thái ra ngoài ---------- */
+  const changeCallbacks = [];
+  function notifyChange(){
+    const state = buildState();
+    // 1) Ghi localStorage để trang khác cùng domain đọc
+    try { localStorage.setItem(STORAGE_STATUS, JSON.stringify(state)); } catch(e){}
+    // 2) Gọi callback nội bộ
+    changeCallbacks.forEach(function(cb){ try { cb(state); } catch(e){} });
+    // 3) postMessage cho parent (nếu chạy trong iframe)
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "KEYSYSTEM_JSON", payload: state }, "*");
+      }
+    } catch(e){}
+  }
+
+  /* ---------- Resolve ---------- */
   function resolveKey(){
     const now = Date.now();
     const urlKey = getParam('ma');
@@ -333,6 +336,7 @@
       keyStatusEl.textContent = "⛔ Key đã hết hạn (đang tạo key mới...)";
       if (copyBtn) copyBtn.disabled = true;
       if (musicBtnEl) musicBtnEl.disabled = true;
+      notifyChange(); // phát trạng thái expired NGAY
       setTimeout(function(){
         if (currentRecord && currentRecord.key) clearBinding(currentRecord.key);
         clearCurrent();
@@ -354,7 +358,25 @@
     if (!b) setBinding(currentRecord.key, DEVICE_ID, currentRecord.expiresAt);
   }
   updateKeyStatus();
-  setInterval(updateKeyStatus, 1000);
+
+  /* ---------- Cập nhật + phát status mỗi giây ---------- */
+  function tick(){
+    updateKeyStatus();
+    // phát status mỗi giây (đảm bảo bên ngoài luôn thấy dữ liệu mới)
+    const state = buildState();
+    try { localStorage.setItem(STORAGE_STATUS, JSON.stringify(state)); } catch(e){}
+    // nếu đang trong iframe thì cũng gửi (nhẹ nhàng, 5s/lần để tránh spam)
+  }
+  setInterval(tick, 1000);
+
+  /* ---------- Phát status qua postMessage cho iframe parent mỗi 5s ---------- */
+  setInterval(function(){
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "KEYSYSTEM_JSON", payload: buildState() }, "*");
+      }
+    } catch(e){}
+  }, 5000);
 
   /* ---------- Copy ---------- */
   function fallbackCopy(text) {
@@ -405,102 +427,30 @@
   }
 
   /* ============================================================
-     JSON API CHO BÊN NGOÀI
+     API cho bên ngoài (nếu cùng trang/iframe)
      ============================================================ */
   window.KeyJSON = {
-    // Lấy state hiện tại dạng object
     get: function(){ return buildState(); },
-    // Lấy state hiện tại dạng string JSON (pretty)
     getStr: function(){ return JSON.stringify(buildState(), null, 2); },
-    // Ghi đè bằng JSON từ bên ngoài (object hoặc string)
-    set: function(data){
-      try {
-        if (typeof data === 'string') data = JSON.parse(data);
-        if (!data || typeof data !== 'object') throw new Error("JSON không hợp lệ");
-
-        if (data.bindings && typeof data.bindings === 'object') {
-          const clean = {};
-          for (const k in data.bindings) {
-            const v = data.bindings[k];
-            if (v && typeof v.deviceId === 'string' && typeof v.expiresAt === 'number') {
-              clean[k] = {
-                deviceId: v.deviceId,
-                boundAt: typeof v.boundAt === 'number' ? v.boundAt : Date.now(),
-                expiresAt: v.expiresAt
-              };
-            }
-          }
-          saveBindings(clean);
-        }
-        if (data.key && typeof data.key === 'string' && isValidFormat(data.key)) {
-          const exp = typeof data.expiresAt === 'number' ? data.expiresAt : Date.now() + KEY_TTL_MS;
-          const dev = typeof data.deviceId === 'string' ? data.deviceId : DEVICE_ID;
-          const rec = { key: data.key, expiresAt: exp, deviceId: dev };
-          saveCurrent(rec);
-          setBinding(rec.key, dev, exp);
-          setUrlKey(rec.key);
-        }
-        if (typeof data.deviceId === 'string' && data.deviceId.length > 0) {
-          try { localStorage.setItem(STORAGE_DEVICE, data.deviceId); } catch(e){}
-        }
-
-        currentRecord = null;
-        lockedOut = false;
-        resolveKey();
-        updateKeyStatus();
-        notifyChange();
-        return { ok: true };
-      } catch(e) {
-        return { ok: false, error: e.message };
-      }
-    },
-    // Reset toàn bộ
-    reset: function(){
-      try {
-        localStorage.removeItem(STORAGE_CURRENT);
-        localStorage.removeItem(STORAGE_BINDINGS);
-      } catch(e){}
-      currentRecord = null;
-      lockedOut = false;
-      try {
-        const newUrl = window.location.origin + window.location.pathname;
-        history.replaceState({}, "", newUrl);
-      } catch(e){}
-      resolveKey();
-      updateKeyStatus();
-      notifyChange();
-      return { ok: true };
-    },
-    // Đăng ký callback khi key đổi
-    onChange: function(cb){
-      if (typeof cb === 'function') changeCallbacks.push(cb);
-    },
-    // Gửi JSON hiện tại qua postMessage tới parent
+    isExpired: function(){ return buildState().expired; },
+    isLocked: function(){ return buildState().lockedOut; },
+    getRemainingMs: function(){ return buildState().remainingMs; },
+    onChange: function(cb){ if (typeof cb === 'function') changeCallbacks.push(cb); },
     request: function(){
-      const state = buildState();
+      const s = buildState();
       try {
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "KEYSYSTEM_JSON", payload: state }, "*");
+          window.parent.postMessage({ type: "KEYSYSTEM_JSON", payload: s }, "*");
         }
       } catch(e){}
-      return state;
-    },
-    // Debug: log state ra console
-    log: function(){
-      console.log("[KeyJSON]", buildState());
+      return s;
     }
   };
 
-  /* ---------- Lắng nghe postMessage từ parent (set JSON qua iframe) ---------- */
+  /* ---------- Lắng nghe yêu cầu từ parent (iframe) ---------- */
   window.addEventListener('message', function(ev){
     const data = ev.data;
     if (!data || typeof data !== 'object') return;
-    if (data.type === 'KEYSYSTEM_JSON_SET') {
-      const r = window.KeyJSON.set(data.payload);
-      try {
-        if (ev.source) ev.source.postMessage({ type: "KEYSYSTEM_JSON_SET_RESULT", result: r }, "*");
-      } catch(e){}
-    }
     if (data.type === 'KEYSYSTEM_JSON_GET') {
       try {
         if (ev.source) ev.source.postMessage({ type: "KEYSYSTEM_JSON", payload: buildState() }, "*");
@@ -508,21 +458,14 @@
     }
   });
 
-  /* ---------- Lắng nghe localStorage event từ tab khác ---------- */
+  /* ---------- Lắng nghe request qua localStorage từ tab khác ---------- */
   window.addEventListener('storage', function(ev){
-    if (ev.key === 'keysystem_json_set' && ev.newValue) {
-      try { window.KeyJSON.set(ev.newValue); } catch(e){}
-    }
     if (ev.key === 'keysystem_json_request') {
       try {
-        localStorage.setItem('keysystem_json_response', JSON.stringify(buildState()));
+        localStorage.setItem(STORAGE_STATUS, JSON.stringify(buildState()));
       } catch(e){}
     }
   });
-
-  // refresh viewer (bỏ UI JSON nhưng vẫn có state notification)
-  setInterval(refreshJsonViewer, 2000);
-  function refreshJsonViewer(){ /* noop - không còn UI */ }
 
   window.handleQueryParams = function(){
     const params = new URLSearchParams(window.location.search);
@@ -543,6 +486,9 @@
       }
     }
   };
+
+  // phát status lần đầu
+  notifyChange();
 
 })();
 </script>
@@ -606,11 +552,7 @@ function onYouTubeIframeAPIReady(){
 
 const musicBtn = document.getElementById('musicButton');
 musicBtn.addEventListener('click', function(){
-    if (window.__KEY_UTILS && window.__KEY_UTILS.isExpired && window.__KEY_UTILS.isExpired()) {
-        alert("Key đã hết hạn hoặc bị khóa, không thể phát nhạc!");
-        return;
-    }
-    if (window.KeyJSON && !window.KeyJSON.get().valid) {
+    if (window.KeyJSON && window.KeyJSON.isExpired()) {
         alert("Key đã hết hạn hoặc bị khóa, không thể phát nhạc!");
         return;
     }
