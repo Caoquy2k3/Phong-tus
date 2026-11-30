@@ -38,12 +38,16 @@
             border-radius:8px; cursor:pointer; font-size:15px; min-width:140px;
         }
         button:hover { background-color:#e9514d; }
+        button:disabled { background-color:#ccc; cursor:not-allowed; }
         .footer { text-align:center; margin-top:16px; color:#555; font-size:14px; }
-        #player { display:none; } /* youtube player hidden */
+        #player { display:none; }
+        .status { font-size:14px; margin-top:8px; font-weight:bold; }
+        .status.ok { color:#0a0; }
+        .status.expired { color:#d00; }
+        .status.warn { color:#e67e00; }
     </style>
 </head>
 <body>
-    <!-- Hidden container for YouTube player (kept hidden) -->
     <div id="player"></div>
 
     <div class="loading-container">
@@ -52,7 +56,8 @@
 
         <div class="key-container">
             <input type="text" id="keyInput" readonly />
-            <div class="button-group">
+            <div id="keyStatus" class="status ok"></div>
+            <div class="button-group" style="margin-top:8px;">
                 <button id="copyButton">📋 Copy Key</button>
                 <button id="musicButton">▶️ Play Music</button>
             </div>
@@ -68,17 +73,22 @@
     </div>
 
 <script>
-/* ==== Safe key gen + localStorage handling ====
+/* ==== KEY SYSTEM (updated: 1 key / 7h expiry) ====
    - Format: PHONG-TUS- + 16 ký tự [A-Z0-9]
-   - If ?ma present -> show it (only if valid format), else generate unique random key
-   - Saves used keys in localStorage 'usedKeys' (array)
-   - Updates URL with ?ma=KEY using history.replaceState
-   - Exposes small helpers on window.__KEY_UTILS
-=============================================*/
+   - If ?ma present & valid & not expired -> dùng key đó
+   - Nếu key đã có & còn hạn -> giữ nguyên (không cho tạo mới)
+   - Nếu key hết hạn -> tạo key mới (thay thế)
+   - Lưu key + hạn vào localStorage 'currentKey' {key, expiresAt}
+   - Cũng lưu 'usedKeys' để tránh trùng (giữ chức năng cũ)
+   - Cập nhật URL ?ma=KEY
+   - Cung cấp window.__KEY_UTILS
+=================================================*/
 (function(){
   const PREFIX = "PHONG-TUS-";
   const RANDOM_LEN = 16;
   const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  const KEY_TTL_MS = 7 * 60 * 60 * 1000; // 7 tiếng
+  const STORAGE_CURRENT = "currentKey_v2";
 
   function generateRandomKey() {
     let p = "";
@@ -93,56 +103,54 @@
       const raw = localStorage.getItem("usedKeys");
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
-    } catch (e) {
-      return [];
-    }
+    } catch (e) { return []; }
   }
 
   function _saveUsed(arr) {
-    try {
-      localStorage.setItem("usedKeys", JSON.stringify(arr));
-    } catch (e) {
-      // ignore quota errors
-    }
+    try { localStorage.setItem("usedKeys", JSON.stringify(arr)); } catch (e) {}
   }
 
   function markKeyAsUsed(key){
     if (!key) return;
     const used = _loadUsed();
-    if (!used.includes(key)) {
-      used.push(key);
-      _saveUsed(used);
-    }
+    if (!used.includes(key)) { used.push(key); _saveUsed(used); }
   }
 
   function isKeyUsed(key){
     if (!key) return false;
-    const used = _loadUsed();
-    return used.includes(key);
+    return _loadUsed().includes(key);
   }
 
   function generateUniqueKey(maxAttempts = 100) {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const k = generateRandomKey();
-      if (!isKeyUsed(k)) {
-        // mark immediately to reduce duplicate generations
-        markKeyAsUsed(k);
-        return k;
-      }
+      if (!isKeyUsed(k)) { markKeyAsUsed(k); return k; }
     }
-    // fallback if exhausted: generate and mark (rare)
     const fallback = generateRandomKey();
     markKeyAsUsed(fallback);
     return fallback;
   }
 
-  // expose helpers (non-intrusive)
-  window.__KEY_UTILS = {
-    generateRandomKey,
-    generateUniqueKey,
-    markKeyAsUsed,
-    isKeyUsed
-  };
+  /* ---- Current key storage (with expiry) ---- */
+  function loadCurrent(){
+    try {
+      const raw = localStorage.getItem(STORAGE_CURRENT);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj.key !== 'string' || typeof obj.expiresAt !== 'number') return null;
+      return obj;
+    } catch(e){ return null; }
+  }
+  function saveCurrent(key, expiresAt){
+    try { localStorage.setItem(STORAGE_CURRENT, JSON.stringify({ key, expiresAt })); } catch(e){}
+  }
+  function clearCurrent(){
+    try { localStorage.removeItem(STORAGE_CURRENT); } catch(e){}
+  }
+
+  function isValidFormat(k) {
+    return typeof k === "string" && k.startsWith(PREFIX) && k.length === (PREFIX.length + RANDOM_LEN);
+  }
 
   function getParam(name) {
     try {
@@ -154,31 +162,104 @@
     }
   }
 
-  // decide final key: prefer valid ?ma param, otherwise generate unique
-  const keyInput = document.getElementById('keyInput');
-  let keyFromUrl = getParam('ma');
-  function isValidFormat(k) {
-    return typeof k === "string" && k.startsWith(PREFIX) && k.length === (PREFIX.length + RANDOM_LEN);
-  }
-
-  let finalKey;
-  if (isValidFormat(keyFromUrl)) {
-    finalKey = keyFromUrl.trim();
-    // mark it used (optional) - comment out if you don't want to mark keys from URL
-    markKeyAsUsed(finalKey);
-  } else {
-    finalKey = generateUniqueKey();
-    // update URL without reload for easy copying / verification
+  function setUrlKey(k){
     try {
-      const newUrl = window.location.origin + window.location.pathname + "?ma=" + encodeURIComponent(finalKey);
+      const newUrl = window.location.origin + window.location.pathname + "?ma=" + encodeURIComponent(k);
       history.replaceState({}, "", newUrl);
-    } catch (e) { /* ignore */ }
+    } catch(e){}
   }
 
-  // display finalKey
-  if (keyInput) keyInput.value = finalKey;
+  /* ---- Resolve key with 1-key limit + 7h expiry ---- */
+  const keyInput = document.getElementById('keyInput');
+  const keyStatusEl = document.getElementById('keyStatus');
+  const copyBtn = document.getElementById('copyButton');
+  const musicBtnEl = document.getElementById('musicButton');
 
-  // copy helper (used by button)
+  function formatRemaining(ms){
+    if (ms <= 0) return "0s";
+    const totalSec = Math.floor(ms/1000);
+    const h = Math.floor(totalSec/3600);
+    const m = Math.floor((totalSec%3600)/60);
+    const s = totalSec%60;
+    if (h > 0) return `${h}h ${String(m).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`;
+    if (m > 0) return `${m}m ${String(s).padStart(2,'0')}s`;
+    return `${s}s`;
+  }
+
+  let currentRecord = null; // {key, expiresAt}
+
+  function resolveKey(){
+    const now = Date.now();
+    const urlKey = getParam('ma');
+    const urlValid = isValidFormat(urlKey);
+
+    // 1) Nếu URL có key hợp lệ -> ưu tiên dùng key này
+    //    (nhưng vẫn phải kiểm tra hạn: nếu localStorage có record cho key này -> dùng hạn đó;
+    //     nếu không có -> coi như key mới, tạo hạn 7h từ bây giờ)
+    if (urlValid) {
+      const stored = loadCurrent();
+      if (stored && stored.key === urlKey) {
+        currentRecord = stored;
+      } else {
+        // key hợp lệ nhưng chưa có record (hoặc record khác) -> tạo record mới
+        currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS };
+        saveCurrent(currentRecord.key, currentRecord.expiresAt);
+      }
+      markKeyAsUsed(urlKey);
+      return;
+    }
+
+    // 2) URL không có key hợp lệ -> xét record đã lưu
+    const stored = loadCurrent();
+    if (stored) {
+      if (stored.expiresAt > now && isValidFormat(stored.key)) {
+        currentRecord = stored; // còn hạn -> dùng
+      } else {
+        // hết hạn -> xoá & tạo mới
+        clearCurrent();
+        currentRecord = { key: generateUniqueKey(), expiresAt: now + KEY_TTL_MS };
+        saveCurrent(currentRecord.key, currentRecord.expiresAt);
+      }
+    } else {
+      // chưa có -> tạo mới
+      currentRecord = { key: generateUniqueKey(), expiresAt: now + KEY_TTL_MS };
+      saveCurrent(currentRecord.key, currentRecord.expiresAt);
+    }
+    setUrlKey(currentRecord.key);
+  }
+
+  function updateKeyStatus(){
+    if (!currentRecord || !keyStatusEl) return;
+    const now = Date.now();
+    const remain = currentRecord.expiresAt - now;
+    if (remain > 0) {
+      keyStatusEl.className = "status ok";
+      keyStatusEl.textContent = "✅ Key còn hạn: " + formatRemaining(remain);
+      if (copyBtn) copyBtn.disabled = false;
+      if (musicBtnEl) musicBtnEl.disabled = false;
+    } else {
+      keyStatusEl.className = "status expired";
+      keyStatusEl.textContent = "⛔ Key đã hết hạn (đang tạo key mới...)";
+      if (copyBtn) copyBtn.disabled = true;
+      if (musicBtnEl) musicBtnEl.disabled = true;
+      // Tự động gia hạn: tạo key mới và reset
+      setTimeout(function(){
+        clearCurrent();
+        resolveKey();
+        if (keyInput) keyInput.value = currentRecord.key;
+        updateKeyStatus();
+      }, 800);
+    }
+  }
+
+  resolveKey();
+  if (keyInput) keyInput.value = currentRecord.key;
+  updateKeyStatus();
+
+  // Cập nhật status mỗi giây
+  setInterval(updateKeyStatus, 1000);
+
+  // ---- Copy ----
   function fallbackCopy(text) {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -187,51 +268,59 @@
     ta.style.left = "-9999px";
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand("copy"); alert("Copied: " + text); }
+    try { document.execCommand("copy"); }
     catch(e) { prompt("Copy the key manually:", text); }
     document.body.removeChild(ta);
   }
 
   function copyText(t){
-    if (!t) return;
+    if (!t) return Promise.resolve();
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(()=> {
-        // optional toast: using alert for simplicity
-        // alert("Copied: " + t);
-      }).catch(()=> fallbackCopy(t));
-    } else fallbackCopy(t);
+      return navigator.clipboard.writeText(t).catch(()=> fallbackCopy(t));
+    } else { fallbackCopy(t); return Promise.resolve(); }
   }
 
-  // If other code expects handleQueryParams/getkey, keep compatible:
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async function(){
+      // Nếu hết hạn -> chặn
+      if (currentRecord && currentRecord.expiresAt <= Date.now()) {
+        alert("Key đã hết hạn, không thể copy!");
+        return;
+      }
+      await copyText(currentRecord.key);
+      const originalText = copyBtn.textContent;
+      copyBtn.textContent = '✅ Đã copy!';
+      setTimeout(()=> copyBtn.textContent = originalText, 1800);
+    });
+  }
+
+  // Expose helpers
+  window.__KEY_UTILS = {
+    generateRandomKey,
+    generateUniqueKey,
+    markKeyAsUsed,
+    isKeyUsed,
+    getCurrent: () => currentRecord,
+    isExpired: () => !currentRecord || currentRecord.expiresAt <= Date.now(),
+    getRemainingMs: () => currentRecord ? (currentRecord.expiresAt - Date.now()) : 0
+  };
+
+  // Compat cho code cũ (nếu còn gọi)
   window.handleQueryParams = function(){
     const params = new URLSearchParams(window.location.search);
     const getkey = params.get('getkey');
     if (getkey === '1') {
-      const newKey = generateUniqueKey();
-      if (keyInput) keyInput.value = newKey;
-      markKeyAsUsed(newKey);
-      try {
-        const newUrl = window.location.origin + window.location.pathname + "?ma=" + encodeURIComponent(newKey);
-        history.replaceState({}, "", newUrl);
-      } catch(e){}
-    } else {
-      // nothing to do: finalKey already set above
+      // không cho tạo mới nếu key còn hạn
+      if (currentRecord && currentRecord.expiresAt > Date.now()) {
+        // giữ nguyên key hiện tại
+      } else {
+        clearCurrent();
+        resolveKey();
+        if (keyInput) keyInput.value = currentRecord.key;
+        updateKeyStatus();
+      }
     }
   };
-
-  // wire copy button if exists
-  const copyBtn = document.getElementById('copyButton');
-  if (copyBtn) {
-    copyBtn.addEventListener('click', async function(){
-      await copyText(finalKey);
-      // small UI feedback
-      const originalText = copyBtn.textContent;
-      copyBtn.textContent = '✅ Đã copy!';
-      setTimeout(()=> copyBtn.textContent = originalText, 1800);
-      // mark used on copy
-      markKeyAsUsed(finalKey);
-    });
-  }
 
 })();
 </script>
@@ -250,40 +339,30 @@ function updateTime(){
     setTimeout(updateTime, 1000);
 }
 
-/* ---------- YouTube Player API integration ---------- */
-/* Sử dụng video ID từ YouTube link bạn gửi: UKox4YEvLpg */
+/* ---------- YouTube Player ---------- */
 let ytPlayer;
 let ytPlayerReady = false;
 let ytPlayerInitializing = false;
 let playWhenReady = false;
-const YT_VIDEO_ID = 'UKox4YEvLpg'; // đổi nếu cần
-// tải API
+const YT_VIDEO_ID = 'UKox4YEvLpg';
+
 function initYouTubePlayer(){
-    if (ytPlayerInitializing || typeof YT !== 'undefined' && ytPlayer) return;
+    if (ytPlayerInitializing || (typeof YT !== 'undefined' && ytPlayer)) return;
     ytPlayerInitializing = true;
-    // inject YT iframe api script if not present
     if (!document.getElementById('yt-iframe-api')) {
         const tag = document.createElement('script');
         tag.id = 'yt-iframe-api';
         tag.src = "https://www.youtube.com/iframe_api";
         document.head.appendChild(tag);
     }
-    // onYouTubeIframeAPIReady sẽ được gọi bởi API khi script load
 }
 
-// API callback (YouTube yêu cầu hàm toàn cục)
 function onYouTubeIframeAPIReady(){
     ytPlayer = new YT.Player('player', {
         height: '0',
         width: '0',
         videoId: YT_VIDEO_ID,
-        playerVars: {
-            autoplay: 0,
-            controls: 0,
-            rel: 0,
-            modestbranding: 1,
-            playsinline: 1
-        },
+        playerVars: { autoplay: 0, controls: 0, rel: 0, modestbranding: 1, playsinline: 1 },
         events: {
             'onReady': function(e){
                 ytPlayerReady = true;
@@ -297,26 +376,27 @@ function onYouTubeIframeAPIReady(){
                 }
             },
             'onStateChange': function(event){
-                if (event.data === 0) {
-                    musicButtonUpdateState(false);
-                }
+                if (event.data === 0) musicButtonUpdateState(false);
             }
         }
     });
 }
 
-/* ---------- Music toggle button ---------- */
 const musicBtn = document.getElementById('musicButton');
-musicBtn.addEventListener('click', toggleMusic);
+musicBtn.addEventListener('click', function(){
+    // chặn nếu key hết hạn
+    if (window.__KEY_UTILS && window.__KEY_UTILS.isExpired()) {
+        alert("Key đã hết hạn, không thể phát nhạc!");
+        return;
+    }
+    toggleMusic();
+});
 
 function toggleMusic(){
     if (typeof ytPlayer !== 'undefined' && ytPlayerReady) {
         const state = ytPlayer.getPlayerState();
-        if (state === 1) {
-            ytPlayer.pauseVideo(); musicButtonUpdateState(false);
-        } else {
-            ytPlayer.playVideo(); musicButtonUpdateState(true);
-        }
+        if (state === 1) { ytPlayer.pauseVideo(); musicButtonUpdateState(false); }
+        else { ytPlayer.playVideo(); musicButtonUpdateState(true); }
     } else {
         initYouTubePlayer();
         playWhenReady = true;
@@ -325,19 +405,14 @@ function toggleMusic(){
 }
 
 function musicButtonUpdateState(isPlaying, overrideText){
-    if (overrideText) {
-        musicBtn.textContent = '⏳ ' + overrideText;
-        return;
-    }
+    if (overrideText) { musicBtn.textContent = '⏳ ' + overrideText; return; }
     musicBtn.textContent = isPlaying ? '⏸️ Pause Music' : '▶️ Play Music';
 }
 
-/* ---------- Init ---------- */
 window.addEventListener('load', function(){
     updateTime();
-    // keep compatibility: if legacy code calls handleQueryParams, it exists
     if (typeof handleQueryParams === 'function') handleQueryParams();
-    initYouTubePlayer(); // khởi động sớm (không autoplay) để sẵn sàng khi người dùng copy
+    initYouTubePlayer();
 });
 </script>
 </body>
