@@ -1,183 +1,181 @@
 
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Key Ngày Hôm Nay Là</title>
+<style>
+#phongtus-app,
+#phongtus-app * {
+    box-sizing: border-box;
+}
 
-    <style>
-        * {
-            box-sizing: border-box;
-        }
+#phongtus-app {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: #f9f5f5;
+    padding: 20px;
+    min-height: 400px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
 
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #f9f5f5;
-            margin: 0;
-            padding: 20px;
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
+#phongtus-app .loading-container {
+    width: 100%;
+    max-width: 450px;
+    padding: 30px 20px;
+    background: white;
+    border-radius: 15px;
+    box-shadow: 0 5px 20px rgba(0,0,0,.08);
+    text-align: center;
+}
 
-        .loading-container {
-            width: 100%;
-            max-width: 450px;
-            padding: 30px 20px;
-            background: white;
-            border-radius: 15px;
-            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.08);
-            text-align: center;
-        }
+#phongtus-app h1 {
+    color: #ef8682;
+    font-size: 25px;
+    margin: 0 0 10px;
+}
 
-        h1 {
-            color: #ef8682;
-            font-size: 25px;
-            margin-bottom: 10px;
-        }
+#phongtus-app .key-label {
+    color: #777;
+    font-size: 14px;
+    margin-bottom: 20px;
+}
 
-        .key-label {
-            color: #777;
-            font-size: 14px;
-            margin-bottom: 20px;
-        }
+#phongtus-app #keyInput {
+    width: 100%;
+    padding: 13px;
+    border: 2px solid #efb0ad;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 16px;
+    font-weight: bold;
+    color: #333;
+    outline: none;
+    margin-bottom: 15px;
+}
 
-        .key-container {
-            width: 100%;
-        }
+#phongtus-app .button-group {
+    display: flex;
+    gap: 10px;
+}
 
-        #keyInput {
-            width: 100%;
-            padding: 13px;
-            border: 2px solid #efb0ad;
-            border-radius: 8px;
-            text-align: center;
-            font-size: 16px;
-            font-weight: bold;
-            color: #333;
-            outline: none;
-            margin-bottom: 15px;
-        }
+#phongtus-app button {
+    flex: 1;
+    padding: 12px 8px;
+    border: none;
+    border-radius: 8px;
+    background: #ef8682;
+    color: white;
+    font-size: 14px;
+    cursor: pointer;
+}
 
-        .button-group {
-            display: flex;
-            gap: 10px;
-        }
+#phongtus-app button:disabled {
+    background: #aaa;
+    cursor: not-allowed;
+}
 
-        button {
-            flex: 1;
-            padding: 12px 8px;
-            border: none;
-            border-radius: 8px;
-            background: #ef8682;
-            color: white;
-            font-size: 14px;
-            cursor: pointer;
-        }
+#phongtus-app #musicButton {
+    background: #777;
+}
 
-        button:disabled {
-            background: #aaa;
-            cursor: not-allowed;
-        }
+#phongtus-app #dateDisplay {
+    margin-top: 15px;
+    font-size: 15px;
+    color: #555;
+}
 
-        #musicButton {
-            background: #777;
-        }
+#phongtus-app .footer {
+    margin-top: 25px;
+    font-size: 13px;
+    color: #777;
+}
 
-        #dateDisplay {
-            margin-top: 15px;
-            font-size: 15px;
-            color: #555;
-        }
+#phongtus-app #clock {
+    color: #ef8682;
+}
 
-        .footer {
-            margin-top: 25px;
-            font-size: 13px;
-            color: #777;
-        }
+#phongtus-app #youtubePlayer {
+    position: fixed;
+    left: -10000px;
+    top: 0;
+    width: 200px;
+    height: 200px;
+}
 
-        #clock {
-            color: #ef8682;
-        }
+@media(max-width:350px) {
+    #phongtus-app .button-group {
+        flex-direction: column;
+    }
+}
+</style>
 
-        @media (max-width: 350px) {
-            .button-group {
-                flex-direction: column;
-            }
-        }
-    </style>
-</head>
+<div id="phongtus-app">
 
-<body>
+    <div class="loading-container">
 
-<div class="loading-container">
+        <h1>🔑 KEY CỦA BẠN LÀ</h1>
 
-    <h1>🔑 KEY CỦA BẠN LÀ</h1>
+        <div class="key-label">
+            (Key được lấy từ tham số ma trong URL)
+        </div>
 
-    <div class="key-label">
-        (Key được lấy từ tham số ma trong URL)
-    </div>
-
-    <div class="key-container">
-
-        <input type="text" id="keyInput" readonly>
+        <input type="text" id="keyInput" readonly placeholder="No Key Found">
 
         <div class="button-group">
             <button id="copyButton" disabled>📋 Copy Key</button>
             <button id="musicButton">▶️ Play Music</button>
         </div>
 
+        <div id="dateDisplay">Đang kiểm tra key...</div>
+
+        <div class="footer">
+            <b>
+                Copyright By
+                <a href="https://zalo.me/0822771058"
+                   style="color:#ef8682;text-decoration:none;">
+                    Nguyễn Duy Khánh
+                </a>
+                | Time: <span id="clock"></span>
+            </b>
+        </div>
+
     </div>
 
-    <div id="dateDisplay">Đang kiểm tra key...</div>
+    <div id="youtubePlayer"></div>
 
-    <div class="footer">
-        <b>
-            Copyright By
-            <a href="https://zalo.me/0822771058"
-               style="color:#ef8682;text-decoration:none;">
-                Nguyễn Duy Khánh
-            </a>
-            | Time: <span id="clock"></span>
-        </b>
-    </div>
-
-</div>
-
-<!-- YouTube Player -->
-<div id="youtubePlayer"
-     style="position:absolute;width:1px;height:1px;overflow:hidden;">
 </div>
 
 <script>
-document.addEventListener("DOMContentLoaded", function () {
+(function () {
 
-    const keyInput = document.getElementById("keyInput");
-    const copyButton = document.getElementById("copyButton");
-    const musicButton = document.getElementById("musicButton");
-    const dateDisplay = document.getElementById("dateDisplay");
-    const clock = document.getElementById("clock");
+    const app = document.getElementById("phongtus-app");
+
+    if (!app || app.dataset.initialized === "1") return;
+    app.dataset.initialized = "1";
+
+    const keyInput = app.querySelector("#keyInput");
+    const copyButton = app.querySelector("#copyButton");
+    const musicButton = app.querySelector("#musicButton");
+    const dateDisplay = app.querySelector("#dateDisplay");
+    const clock = app.querySelector("#clock");
 
     // Đồng hồ
     function updateClock() {
-        clock.textContent = new Date().toLocaleTimeString("vi-VN");
+        clock.textContent =
+            new Date().toLocaleTimeString("vi-VN");
     }
 
     updateClock();
     setInterval(updateClock, 1000);
 
-    // Đọc dữ liệu URL
-    const params = new URLSearchParams(window.location.search);
+    // Lấy key từ URL
+    const params = new URLSearchParams(
+        window.location.search
+    );
 
     const key = params.get("ma");
     const expiresText = params.get("expires");
 
-    // Kiểm tra key và thời hạn
     const validKey =
         typeof key === "string" &&
-        /^PHONG-TUS\d+$/.test(key);
+        key.trim().length > 0;
 
     const validExpires =
         typeof expiresText === "string" &&
@@ -185,28 +183,43 @@ document.addEventListener("DOMContentLoaded", function () {
         Number.isSafeInteger(Number(expiresText)) &&
         Number(expiresText) > 0;
 
-    const expires = validExpires ? Number(expiresText) : 0;
+    const expires = validExpires
+        ? Number(expiresText)
+        : 0;
 
     let keyValid = false;
+    let expirationTimer = null;
 
     function rejectKey(message) {
         keyValid = false;
         keyInput.value = "";
+        keyInput.placeholder = "No Key Found";
         copyButton.disabled = true;
         dateDisplay.textContent = message;
+
+        if (expirationTimer !== null) {
+            clearInterval(expirationTimer);
+            expirationTimer = null;
+        }
     }
 
-    // Không cho hiện key nếu thiếu hoặc sai dữ liệu
-    if (!validKey || !validExpires) {
+    // Không có key
+    if (!validKey) {
 
-        rejectKey("Key không hợp lệ hoặc thiếu thời hạn!");
+        rejectKey("No Key Found");
+
+    } else if (!validExpires) {
+
+        // Có key nhưng thiếu thời hạn
+        rejectKey("Key thiếu thời hạn!");
 
     } else {
 
-        // Kiểm tra thời hạn trước khi hiển thị
+        // Kiểm tra thời hạn
         function checkExpiration() {
 
-            const remaining = expires * 1000 - Date.now();
+            const remaining =
+                expires * 1000 - Date.now();
 
             if (remaining <= 0) {
                 rejectKey("Key đã hết hạn!");
@@ -214,80 +227,129 @@ document.addEventListener("DOMContentLoaded", function () {
             }
 
             keyValid = true;
+
+            // Hiển thị key xuống ô nhập
             keyInput.value = key;
+            keyInput.placeholder = "";
+
             copyButton.disabled = false;
 
-            const hours = Math.floor(remaining / 3600000);
-            const minutes = Math.floor((remaining % 3600000) / 60000);
-            const seconds = Math.floor((remaining % 60000) / 1000);
+            const hours = Math.floor(
+                remaining / 3600000
+            );
+
+            const minutes = Math.floor(
+                (remaining % 3600000) / 60000
+            );
+
+            const seconds = Math.floor(
+                (remaining % 60000) / 1000
+            );
 
             dateDisplay.textContent =
                 `Thời gian còn lại: ${hours} giờ ${minutes} phút ${seconds} giây`;
         }
 
         checkExpiration();
-        setInterval(checkExpiration, 1000);
+
+        if (keyValid) {
+            expirationTimer =
+                setInterval(checkExpiration, 1000);
+        }
     }
 
     // YouTube Music
     const videoId = "aEHmQYHE4PM";
 
     let player = null;
-    let isPlaying = false;
     let playerReady = false;
+    let isPlaying = false;
     let pendingPlay = false;
 
-    // Tải YouTube API
-    window.onYouTubeIframeAPIReady = function () {
+    function initializePlayer() {
 
-        player = new YT.Player("youtubePlayer", {
-            height: "1",
-            width: "1",
-            videoId: videoId,
+        if (player || !window.YT || !window.YT.Player) {
+            return;
+        }
 
-            playerVars: {
-                autoplay: 0,
-                loop: 1,
-                playlist: videoId
-            },
+        player = new YT.Player(
+            app.querySelector("#youtubePlayer"),
+            {
+                width: "200",
+                height: "200",
+                videoId: videoId,
 
-            events: {
-                onReady: function () {
-
-                    playerReady = true;
-
-                    if (pendingPlay) {
-                        player.playVideo();
-                        pendingPlay = false;
-                    }
+                playerVars: {
+                    autoplay: 0,
+                    loop: 1,
+                    playlist: videoId,
+                    playsinline: 1
                 },
 
-                onStateChange: function (event) {
+                events: {
 
-                    if (event.data === YT.PlayerState.PLAYING) {
-                        isPlaying = true;
-                        musicButton.textContent = "⏸️ Pause Music";
-                    }
+                    onReady: function () {
+                        playerReady = true;
 
-                    if (
-                        event.data === YT.PlayerState.PAUSED ||
-                        event.data === YT.PlayerState.ENDED
-                    ) {
-                        isPlaying = false;
-                        musicButton.textContent = "▶️ Play Music";
+                        if (pendingPlay) {
+                            player.playVideo();
+                            pendingPlay = false;
+                        }
+                    },
+
+                    onStateChange: function (event) {
+
+                        if (
+                            event.data ===
+                            YT.PlayerState.PLAYING
+                        ) {
+                            isPlaying = true;
+                            musicButton.textContent =
+                                "⏸️ Pause Music";
+                        }
+
+                        if (
+                            event.data ===
+                                YT.PlayerState.PAUSED ||
+                            event.data ===
+                                YT.PlayerState.ENDED
+                        ) {
+                            isPlaying = false;
+                            musicButton.textContent =
+                                "▶️ Play Music";
+                        }
                     }
                 }
             }
-        });
+        );
+    }
+
+    // Nạp YouTube API
+    const previousYouTubeCallback =
+        window.onYouTubeIframeAPIReady;
+
+    window.onYouTubeIframeAPIReady = function () {
+        initializePlayer();
+
+        if (typeof previousYouTubeCallback === "function") {
+            previousYouTubeCallback();
+        }
     };
 
-    const tag = document.createElement("script");
-    tag.src = "https://www.youtube.com/iframe_api";
-    document.head.appendChild(tag);
+    if (window.YT && window.YT.Player) {
+        initializePlayer();
+    } else if (
+        !document.querySelector(
+            'script[src="https://www.youtube.com/iframe_api"]'
+        )
+    ) {
+        const tag = document.createElement("script");
+        tag.src = "https://www.youtube.com/iframe_api";
+        document.head.appendChild(tag);
+    }
 
     // Phát nhạc
     function startMusic() {
-
         if (playerReady && player) {
             player.playVideo();
         } else {
@@ -296,7 +358,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
-    // Nút Play / Pause
+    // Play / Pause
     musicButton.addEventListener("click", function () {
 
         if (!playerReady || !player) {
@@ -312,43 +374,30 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
-    // Copy Key và tự động phát nhạc
+    // Copy key
     copyButton.addEventListener("click", async function () {
 
-        // Kiểm tra lại thời hạn ngay khi bấm
         if (!keyValid || Date.now() >= expires * 1000) {
             rejectKey("Key đã hết hạn hoặc không hợp lệ!");
             return;
         }
 
-        // Tự động yêu cầu phát nhạc
         startMusic();
 
         try {
-
-            await navigator.clipboard.writeText(keyInput.value);
-
-            copyButton.textContent = "✅ Đã Copy";
-
-            setTimeout(function () {
-                copyButton.textContent = "📋 Copy Key";
-            }, 1500);
+            await navigator.clipboard.writeText(key);
 
         } catch (error) {
-
             keyInput.select();
             document.execCommand("copy");
-
-            copyButton.textContent = "✅ Đã Copy";
-
-            setTimeout(function () {
-                copyButton.textContent = "📋 Copy Key";
-            }, 1500);
         }
+
+        copyButton.textContent = "✅ Đã Copy";
+
+        setTimeout(function () {
+            copyButton.textContent = "📋 Copy Key";
+        }, 1500);
     });
 
-});
+})();
 </script>
-
-</body>
-</html>
