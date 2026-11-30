@@ -148,7 +148,7 @@
 
 <!-- YouTube Player -->
 <div id="youtubePlayer"
-     style="position:absolute;width:1px;height:1px;overflow:hidden;">
+     style="position:fixed;left:-10000px;top:0;width:200px;height:200px;">
 </div>
 
 <script>
@@ -174,11 +174,12 @@ document.addEventListener("DOMContentLoaded", function () {
     const key = params.get("ma");
     const expiresText = params.get("expires");
 
-    // Kiểm tra key và thời hạn
+    // Chấp nhận mọi định dạng key không rỗng
     const validKey =
         typeof key === "string" &&
-        /^PHONG-TUS\d+$/.test(key);
+        key.trim().length > 0;
 
+    // Kiểm tra thời hạn
     const validExpires =
         typeof expiresText === "string" &&
         /^\d+$/.test(expiresText) &&
@@ -188,45 +189,53 @@ document.addEventListener("DOMContentLoaded", function () {
     const expires = validExpires ? Number(expiresText) : 0;
 
     let keyValid = false;
+    let expirationTimer = null;
 
     function rejectKey(message) {
         keyValid = false;
         keyInput.value = "";
         copyButton.disabled = true;
         dateDisplay.textContent = message;
+
+        if (expirationTimer !== null) {
+            clearInterval(expirationTimer);
+            expirationTimer = null;
+        }
     }
 
-    // Không cho hiện key nếu thiếu hoặc sai dữ liệu
+    // Kiểm tra thời hạn trước khi hiển thị
+    function checkExpiration() {
+
+        const remaining = expires * 1000 - Date.now();
+
+        if (remaining <= 0) {
+            rejectKey("Key đã hết hạn!");
+            return;
+        }
+
+        keyValid = true;
+        keyInput.value = key;
+        copyButton.disabled = false;
+
+        const hours = Math.floor(remaining / 3600000);
+        const minutes = Math.floor((remaining % 3600000) / 60000);
+        const seconds = Math.floor((remaining % 60000) / 1000);
+
+        dateDisplay.textContent =
+            `Thời gian còn lại: ${hours} giờ ${minutes} phút ${seconds} giây`;
+    }
+
     if (!validKey || !validExpires) {
 
         rejectKey("Key không hợp lệ hoặc thiếu thời hạn!");
 
     } else {
 
-        // Kiểm tra thời hạn trước khi hiển thị
-        function checkExpiration() {
-
-            const remaining = expires * 1000 - Date.now();
-
-            if (remaining <= 0) {
-                rejectKey("Key đã hết hạn!");
-                return;
-            }
-
-            keyValid = true;
-            keyInput.value = key;
-            copyButton.disabled = false;
-
-            const hours = Math.floor(remaining / 3600000);
-            const minutes = Math.floor((remaining % 3600000) / 60000);
-            const seconds = Math.floor((remaining % 60000) / 1000);
-
-            dateDisplay.textContent =
-                `Thời gian còn lại: ${hours} giờ ${minutes} phút ${seconds} giây`;
-        }
-
         checkExpiration();
-        setInterval(checkExpiration, 1000);
+
+        if (keyValid) {
+            expirationTimer = setInterval(checkExpiration, 1000);
+        }
     }
 
     // YouTube Music
@@ -237,12 +246,13 @@ document.addEventListener("DOMContentLoaded", function () {
     let playerReady = false;
     let pendingPlay = false;
 
-    // Tải YouTube API
-    window.onYouTubeIframeAPIReady = function () {
+    function initializePlayer() {
+
+        if (player || !window.YT || !window.YT.Player) return;
 
         player = new YT.Player("youtubePlayer", {
-            height: "1",
-            width: "1",
+            height: "200",
+            width: "200",
             videoId: videoId,
 
             playerVars: {
@@ -279,11 +289,18 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
             }
         });
-    };
+    }
 
-    const tag = document.createElement("script");
-    tag.src = "https://www.youtube.com/iframe_api";
-    document.head.appendChild(tag);
+    // Tải YouTube API
+    window.onYouTubeIframeAPIReady = initializePlayer;
+
+    if (window.YT && window.YT.Player) {
+        initializePlayer();
+    } else {
+        const tag = document.createElement("script");
+        tag.src = "https://www.youtube.com/iframe_api";
+        document.head.appendChild(tag);
+    }
 
     // Phát nhạc
     function startMusic() {
@@ -312,16 +329,15 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
-    // Copy Key và tự động phát nhạc
+    // Copy Key và yêu cầu phát nhạc
     copyButton.addEventListener("click", async function () {
 
-        // Kiểm tra lại thời hạn ngay khi bấm
+        // Kiểm tra lại thời hạn
         if (!keyValid || Date.now() >= expires * 1000) {
             rejectKey("Key đã hết hạn hoặc không hợp lệ!");
             return;
         }
 
-        // Tự động yêu cầu phát nhạc
         startMusic();
 
         try {
@@ -337,9 +353,14 @@ document.addEventListener("DOMContentLoaded", function () {
         } catch (error) {
 
             keyInput.select();
-            document.execCommand("copy");
 
-            copyButton.textContent = "✅ Đã Copy";
+            const copied = document.execCommand("copy");
+
+            if (copied) {
+                copyButton.textContent = "✅ Đã Copy";
+            } else {
+                copyButton.textContent = "Không thể Copy";
+            }
 
             setTimeout(function () {
                 copyButton.textContent = "📋 Copy Key";
