@@ -47,46 +47,6 @@
         .status.warn { color:#e67e00; }
         .status.locked { color:#d00; }
         .device-info { font-size:11px; color:#999; margin-top:6px; word-break:break-all; }
-
-        /* === JSON feature styles === */
-        .json-tools {
-            margin-top: 14px;
-            padding-top: 12px;
-            border-top: 1px dashed #ddd;
-        }
-        .json-tools h3 {
-            font-size: 14px;
-            color: #555;
-            margin: 0 0 8px;
-            font-weight: 600;
-        }
-        .json-btn {
-            background-color: #6c5ce7;
-            min-width: 0;
-            padding: 9px 14px;
-            font-size: 13px;
-        }
-        .json-btn:hover { background-color: #5145c9; }
-        .json-btn.danger { background-color: #d63031; }
-        .json-btn.danger:hover { background-color: #b71c1c; }
-        #jsonViewer {
-            display: none;
-            margin-top: 10px;
-            width: 100%;
-            box-sizing: border-box;
-            text-align: left;
-            background: #1e1e1e;
-            color: #d4d4d4;
-            border-radius: 8px;
-            padding: 10px;
-            font-family: 'Consolas', 'Courier New', monospace;
-            font-size: 11px;
-            max-height: 220px;
-            overflow: auto;
-            white-space: pre;
-        }
-        #jsonViewer::-webkit-scrollbar { width: 8px; height: 8px; }
-        #jsonViewer::-webkit-scrollbar-thumb { background: #555; border-radius: 4px; }
     </style>
 </head>
 <body>
@@ -108,20 +68,6 @@
         <div id="deviceInfo" class="device-info"></div>
 
         <div id="dateDisplay" style="margin-top:10px; font-size:18px; color:#555;"></div>
-
-        <!-- === JSON TOOLS === -->
-        <div class="json-tools">
-            <h3>🗂️ Quản lý JSON</h3>
-            <div class="button-group">
-                <button class="json-btn" id="jsonExportBtn">⬇️ Export JSON</button>
-                <button class="json-btn" id="jsonImportBtn">⬆️ Import JSON</button>
-                <button class="json-btn" id="jsonViewBtn">👁️ View JSON</button>
-                <button class="json-btn danger" id="jsonResetBtn">🗑️ Reset JSON</button>
-            </div>
-            <input type="file" id="jsonFileInput" accept="application/json,.json" style="display:none;" />
-            <pre id="jsonViewer"></pre>
-        </div>
-
         <div class="footer">
             <b>Copyright By
                 <a href="https://zalo.me/0822771058" style="color:#ef8682; text-decoration:none;">Nguyễn Duy Khánh</a>
@@ -131,14 +77,24 @@
     </div>
 
 <script>
-/* ==== KEY SYSTEM v4 (bind cứng 1 máy theo ?ma, 7h) ====
+/* ==== KEY SYSTEM v5 (bind cứng 1 máy + JSON API cho bên ngoài) ====
    - ?ma=KEY hợp lệ + CHƯA bind máy nào  -> bind vào máy hiện tại
    - ?ma=KEY đã bind máy khác            -> TỪ CHỐI (khóa)
    - ?ma=KEY đã bind đúng máy này         -> OK nếu còn hạn
-   - Không có ?ma                         -> dùng key riêng của máy (như cũ)
+   - Không có ?ma                         -> dùng key riêng của máy
    - Hết hạn 7h -> tự tạo key mới cho máy
-   - Lưu: bindings = { [KEY]: {deviceId, boundAt, expiresAt} }
-=========================================================*/
+
+   ==== JSON API (cho bên ngoài dùng) ====
+   * window.KeyJSON.get()        -> trả về object JSON trạng thái hiện tại
+   * window.KeyJSON.getStr()     -> trả về string JSON
+   * window.KeyJSON.set(json)    -> ghi đè bằng JSON (object hoặc string)
+   * window.KeyJSON.onChange(cb) -> đăng ký callback khi key đổi
+   * window.KeyJSON.request()    -> trigger phát JSON qua postMessage
+   * window.KeyJSON.listen(port) -> lắng nghe qua postMessage (nếu dùng iframe)
+
+   * localStorage event "keysystem_json_request" -> phát JSON ra
+   * localStorage event "keysystem_json_set"     -> set JSON từ bên ngoài
+==================================================================*/
 (function(){
   const PREFIX = "PHONG-TUS-";
   const RANDOM_LEN = 16;
@@ -179,7 +135,7 @@
     return typeof k === "string" && k.startsWith(PREFIX) && k.length === (PREFIX.length + RANDOM_LEN);
   }
 
-  /* ---------- Bindings store: { KEY: {deviceId, boundAt, expiresAt} } ---------- */
+  /* ---------- Bindings store ---------- */
   function loadBindings(){
     try {
       const raw = localStorage.getItem(STORAGE_BINDINGS);
@@ -205,7 +161,7 @@
     if (all[key]) { delete all[key]; saveBindings(all); }
   }
 
-  /* ---------- Current key storage (bind device) ---------- */
+  /* ---------- Current key storage ---------- */
   function loadCurrent(){
     try {
       const raw = localStorage.getItem(STORAGE_CURRENT);
@@ -243,7 +199,41 @@
   if (deviceInfoEl) deviceInfoEl.textContent = "Mã máy: " + DEVICE_ID.slice(0,8) + "...";
 
   let currentRecord = null;
-  let lockedOut = false; // bị từ chối vì key thuộc máy khác
+  let lockedOut = false;
+
+  /* ---------- onChange callbacks ---------- */
+  const changeCallbacks = [];
+  function notifyChange(){
+    const state = buildState();
+    changeCallbacks.forEach(function(cb){
+      try { cb(state); } catch(e){}
+    });
+    // phát postMessage cho parent (nếu chạy trong iframe)
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "KEYSYSTEM_JSON", payload: state }, "*");
+      }
+    } catch(e){}
+  }
+
+  function buildState(){
+    return {
+      meta: {
+        app: "KeySystem",
+        version: "v5",
+        time: new Date().toISOString(),
+        deviceId: DEVICE_ID
+      },
+      key: currentRecord ? currentRecord.key : null,
+      deviceId: currentRecord ? currentRecord.deviceId : null,
+      expiresAt: currentRecord ? currentRecord.expiresAt : null,
+      expiresAtLocal: currentRecord ? new Date(currentRecord.expiresAt).toLocaleString('vi-VN') : null,
+      remainingMs: currentRecord ? Math.max(0, currentRecord.expiresAt - Date.now()) : 0,
+      lockedOut: lockedOut,
+      valid: !lockedOut && currentRecord && currentRecord.expiresAt > Date.now(),
+      bindings: loadBindings()
+    };
+  }
 
   function formatRemaining(ms){
     if (ms <= 0) return "0s";
@@ -256,18 +246,16 @@
     return `${s}s`;
   }
 
-  /* ---------- Core: resolve key với bind cứng ---------- */
+  /* ---------- Resolve key ---------- */
   function resolveKey(){
     const now = Date.now();
     const urlKey = getParam('ma');
     const urlValid = isValidFormat(urlKey);
     const stored = loadCurrent();
 
-    /* CASE 1: Có ?ma hợp lệ trên URL */
     if (urlValid) {
       const binding = getBinding(urlKey);
 
-      // 1a) Key CHƯA được bind máy nào -> bind vào máy hiện tại
       if (!binding) {
         setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
         currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
@@ -276,7 +264,6 @@
         return;
       }
 
-      // 1b) Key đã bind đúng máy này
       if (binding.deviceId === DEVICE_ID) {
         if (binding.expiresAt <= now) {
           setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
@@ -289,14 +276,12 @@
         return;
       }
 
-      // 1c) Key đã bind máy KHÁC và còn hạn -> TỪ CHỐI
       if (binding.deviceId !== DEVICE_ID && binding.expiresAt > now) {
         lockedOut = true;
         currentRecord = null;
         return;
       }
 
-      // 1d) Key bind máy khác NHƯNG đã hết hạn -> cho rebind máy này
       setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
       currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
       saveCurrent(currentRecord);
@@ -304,7 +289,6 @@
       return;
     }
 
-    /* CASE 2: Không có ?ma hợp lệ -> dùng key riêng của máy (như cũ) */
     lockedOut = false;
     if (stored && stored.deviceId === DEVICE_ID) {
       if (stored.expiresAt > now && isValidFormat(stored.key)) {
@@ -358,6 +342,7 @@
         } catch(e){}
         resolveKey();
         updateKeyStatus();
+        notifyChange();
       }, 800);
     }
   }
@@ -371,7 +356,7 @@
   updateKeyStatus();
   setInterval(updateKeyStatus, 1000);
 
-  /* ---------- Copy + Auto-play ---------- */
+  /* ---------- Copy ---------- */
   function fallbackCopy(text) {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -419,78 +404,61 @@
     });
   }
 
-  /* ---------- Utils public ---------- */
-  window.__KEY_UTILS = {
-    generateRandomKey,
-    isValidFormat,
-    getCurrent: () => currentRecord,
-    getDeviceId: () => DEVICE_ID,
-    isExpired: () => lockedOut || !currentRecord || currentRecord.expiresAt <= Date.now(),
-    isLocked: () => lockedOut,
-    getRemainingMs: () => currentRecord ? (currentRecord.expiresAt - Date.now()) : 0,
-    getBinding,
-
-    /* ==== JSON API ==== */
-    // Lấy toàn bộ dữ liệu key dưới dạng object JSON
-    exportData: function(){
-      return {
-        meta: {
-          app: "KeySystem",
-          version: "v4",
-          exportedAt: new Date().toISOString(),
-          exportedAtLocal: new Date().toLocaleString('vi-VN')
-        },
-        deviceId: DEVICE_ID,
-        current: loadCurrent(),
-        bindings: loadBindings()
-      };
-    },
-    // Import dữ liệu JSON vào localStorage (ghi đè)
-    importData: function(data){
-      if (!data || typeof data !== 'object') throw new Error("JSON không hợp lệ");
-      const bindings = data.bindings;
-      const current = data.current;
-      const deviceId = data.deviceId;
-
-      if (bindings && typeof bindings === 'object') {
-        // validate nhẹ
-        const clean = {};
-        for (const k in bindings) {
-          const v = bindings[k];
-          if (v && typeof v.deviceId === 'string' && typeof v.expiresAt === 'number') {
-            clean[k] = {
-              deviceId: v.deviceId,
-              boundAt: typeof v.boundAt === 'number' ? v.boundAt : Date.now(),
-              expiresAt: v.expiresAt
-            };
-          }
-        }
-        saveBindings(clean);
-      }
-      if (current && typeof current.key === 'string' &&
-          typeof current.expiresAt === 'number' &&
-          typeof current.deviceId === 'string') {
-        saveCurrent(current);
-      }
-      if (typeof deviceId === 'string' && deviceId.length > 0) {
-        try { localStorage.setItem(STORAGE_DEVICE, deviceId); } catch(e){}
-      }
-      // re-resolve
+  /* ============================================================
+     JSON API CHO BÊN NGOÀI
+     ============================================================ */
+  window.KeyJSON = {
+    // Lấy state hiện tại dạng object
+    get: function(){ return buildState(); },
+    // Lấy state hiện tại dạng string JSON (pretty)
+    getStr: function(){ return JSON.stringify(buildState(), null, 2); },
+    // Ghi đè bằng JSON từ bên ngoài (object hoặc string)
+    set: function(data){
       try {
-        const newUrl = window.location.origin + window.location.pathname;
-        history.replaceState({}, "", newUrl);
-      } catch(e){}
-      currentRecord = null;
-      lockedOut = false;
-      resolveKey();
-      updateKeyStatus();
+        if (typeof data === 'string') data = JSON.parse(data);
+        if (!data || typeof data !== 'object') throw new Error("JSON không hợp lệ");
+
+        if (data.bindings && typeof data.bindings === 'object') {
+          const clean = {};
+          for (const k in data.bindings) {
+            const v = data.bindings[k];
+            if (v && typeof v.deviceId === 'string' && typeof v.expiresAt === 'number') {
+              clean[k] = {
+                deviceId: v.deviceId,
+                boundAt: typeof v.boundAt === 'number' ? v.boundAt : Date.now(),
+                expiresAt: v.expiresAt
+              };
+            }
+          }
+          saveBindings(clean);
+        }
+        if (data.key && typeof data.key === 'string' && isValidFormat(data.key)) {
+          const exp = typeof data.expiresAt === 'number' ? data.expiresAt : Date.now() + KEY_TTL_MS;
+          const dev = typeof data.deviceId === 'string' ? data.deviceId : DEVICE_ID;
+          const rec = { key: data.key, expiresAt: exp, deviceId: dev };
+          saveCurrent(rec);
+          setBinding(rec.key, dev, exp);
+          setUrlKey(rec.key);
+        }
+        if (typeof data.deviceId === 'string' && data.deviceId.length > 0) {
+          try { localStorage.setItem(STORAGE_DEVICE, data.deviceId); } catch(e){}
+        }
+
+        currentRecord = null;
+        lockedOut = false;
+        resolveKey();
+        updateKeyStatus();
+        notifyChange();
+        return { ok: true };
+      } catch(e) {
+        return { ok: false, error: e.message };
+      }
     },
-    // Xóa toàn bộ dữ liệu key
-    resetData: function(){
+    // Reset toàn bộ
+    reset: function(){
       try {
         localStorage.removeItem(STORAGE_CURRENT);
         localStorage.removeItem(STORAGE_BINDINGS);
-        localStorage.removeItem(STORAGE_DEVICE);
       } catch(e){}
       currentRecord = null;
       lockedOut = false;
@@ -500,89 +468,61 @@
       } catch(e){}
       resolveKey();
       updateKeyStatus();
+      notifyChange();
+      return { ok: true };
     },
-    // Lấy JSON dạng string pretty
-    exportJSON: function(){
-      return JSON.stringify(this.exportData(), null, 2);
+    // Đăng ký callback khi key đổi
+    onChange: function(cb){
+      if (typeof cb === 'function') changeCallbacks.push(cb);
+    },
+    // Gửi JSON hiện tại qua postMessage tới parent
+    request: function(){
+      const state = buildState();
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: "KEYSYSTEM_JSON", payload: state }, "*");
+        }
+      } catch(e){}
+      return state;
+    },
+    // Debug: log state ra console
+    log: function(){
+      console.log("[KeyJSON]", buildState());
     }
   };
 
-  /* ---------- JSON UI handlers ---------- */
-  const jsonViewer = document.getElementById('jsonViewer');
-  const jsonFileInput = document.getElementById('jsonFileInput');
-
-  function refreshJsonViewer(){
-    if (!jsonViewer || jsonViewer.style.display === 'none') return;
-    try {
-      jsonViewer.textContent = window.__KEY_UTILS.exportJSON();
-    } catch(e) { jsonViewer.textContent = "// Lỗi: " + e.message; }
-  }
-
-  document.getElementById('jsonExportBtn').addEventListener('click', function(){
-    try {
-      const json = window.__KEY_UTILS.exportJSON();
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0,19);
-      a.href = url;
-      a.download = `keysystem-export-${ts}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(()=> URL.revokeObjectURL(url), 1500);
-      refreshJsonViewer();
-    } catch(e) {
-      alert("Export lỗi: " + e.message);
-    }
-  });
-
-  document.getElementById('jsonImportBtn').addEventListener('click', function(){
-    jsonFileInput.value = "";
-    jsonFileInput.click();
-  });
-
-  jsonFileInput.addEventListener('change', function(){
-    const f = jsonFileInput.files && jsonFileInput.files[0];
-    if (!f) return;
-    const reader = new FileReader();
-    reader.onload = function(ev){
+  /* ---------- Lắng nghe postMessage từ parent (set JSON qua iframe) ---------- */
+  window.addEventListener('message', function(ev){
+    const data = ev.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'KEYSYSTEM_JSON_SET') {
+      const r = window.KeyJSON.set(data.payload);
       try {
-        const data = JSON.parse(ev.target.result);
-        if (!confirm("Import JSON sẽ GHI ĐÈ dữ liệu key hiện tại. Tiếp tục?")) return;
-        window.__KEY_UTILS.importData(data);
-        alert("✅ Import JSON thành công!");
-        refreshJsonViewer();
-      } catch(e) {
-        alert("❌ Import thất bại: " + e.message);
-      }
-    };
-    reader.onerror = function(){ alert("❌ Không đọc được file!"); };
-    reader.readAsText(f);
-  });
-
-  document.getElementById('jsonViewBtn').addEventListener('click', function(){
-    if (!jsonViewer) return;
-    const showing = jsonViewer.style.display === 'block';
-    if (showing) {
-      jsonViewer.style.display = 'none';
-      this.textContent = '👁️ View JSON';
-    } else {
-      jsonViewer.style.display = 'block';
-      refreshJsonViewer();
-      this.textContent = '🙈 Hide JSON';
+        if (ev.source) ev.source.postMessage({ type: "KEYSYSTEM_JSON_SET_RESULT", result: r }, "*");
+      } catch(e){}
+    }
+    if (data.type === 'KEYSYSTEM_JSON_GET') {
+      try {
+        if (ev.source) ev.source.postMessage({ type: "KEYSYSTEM_JSON", payload: buildState() }, "*");
+      } catch(e){}
     }
   });
 
-  document.getElementById('jsonResetBtn').addEventListener('click', function(){
-    if (!confirm("Xóa TOÀN BỘ dữ liệu key (current, bindings, deviceId)?")) return;
-    window.__KEY_UTILS.resetData();
-    alert("🗑️ Đã reset JSON. Đang tạo key mới...");
-    refreshJsonViewer();
+  /* ---------- Lắng nghe localStorage event từ tab khác ---------- */
+  window.addEventListener('storage', function(ev){
+    if (ev.key === 'keysystem_json_set' && ev.newValue) {
+      try { window.KeyJSON.set(ev.newValue); } catch(e){}
+    }
+    if (ev.key === 'keysystem_json_request') {
+      try {
+        localStorage.setItem('keysystem_json_response', JSON.stringify(buildState()));
+      } catch(e){}
+    }
   });
 
-  // refresh viewer mỗi 2s nếu đang mở
+  // refresh viewer (bỏ UI JSON nhưng vẫn có state notification)
   setInterval(refreshJsonViewer, 2000);
+  function refreshJsonViewer(){ /* noop - không còn UI */ }
 
   window.handleQueryParams = function(){
     const params = new URLSearchParams(window.location.search);
@@ -599,6 +539,7 @@
         } catch(e){}
         resolveKey();
         updateKeyStatus();
+        notifyChange();
       }
     }
   };
@@ -665,7 +606,11 @@ function onYouTubeIframeAPIReady(){
 
 const musicBtn = document.getElementById('musicButton');
 musicBtn.addEventListener('click', function(){
-    if (window.__KEY_UTILS && window.__KEY_UTILS.isExpired()) {
+    if (window.__KEY_UTILS && window.__KEY_UTILS.isExpired && window.__KEY_UTILS.isExpired()) {
+        alert("Key đã hết hạn hoặc bị khóa, không thể phát nhạc!");
+        return;
+    }
+    if (window.KeyJSON && !window.KeyJSON.get().valid) {
         alert("Key đã hết hạn hoặc bị khóa, không thể phát nhạc!");
         return;
     }
