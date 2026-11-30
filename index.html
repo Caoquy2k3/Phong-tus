@@ -125,13 +125,13 @@
         <input type="text" id="keyInput" readonly>
 
         <div class="button-group">
-            <button id="copyButton">📋 Copy Key</button>
+            <button id="copyButton" disabled>📋 Copy Key</button>
             <button id="musicButton">▶️ Play Music</button>
         </div>
 
     </div>
 
-    <div id="dateDisplay"></div>
+    <div id="dateDisplay">Đang kiểm tra key...</div>
 
     <div class="footer">
         <b>
@@ -160,23 +160,6 @@ document.addEventListener("DOMContentLoaded", function () {
     const dateDisplay = document.getElementById("dateDisplay");
     const clock = document.getElementById("clock");
 
-    // Lấy key và thời hạn từ URL Python
-    const params = new URLSearchParams(window.location.search);
-
-    const key = params.get("ma");
-    const expires = Number(params.get("expires"));
-
-    // Kiểm tra định dạng key
-    if (!key || !/^PHONG-TUS\d+$/.test(key)) {
-        keyInput.value = "";
-        dateDisplay.textContent = "Không tìm thấy key hợp lệ!";
-        copyButton.disabled = true;
-        musicButton.disabled = true;
-        return;
-    }
-
-    keyInput.value = key;
-
     // Đồng hồ
     function updateClock() {
         clock.textContent = new Date().toLocaleTimeString("vi-VN");
@@ -185,35 +168,66 @@ document.addEventListener("DOMContentLoaded", function () {
     updateClock();
     setInterval(updateClock, 1000);
 
-    // Kiểm tra thời hạn
-    function checkExpiration() {
+    // Đọc dữ liệu URL
+    const params = new URLSearchParams(window.location.search);
 
-        if (!Number.isFinite(expires) || expires <= 0) {
-            dateDisplay.textContent = "Không tìm thấy thời hạn key!";
-            copyButton.disabled = true;
-            return;
-        }
+    const key = params.get("ma");
+    const expiresText = params.get("expires");
 
-        const remaining = expires * 1000 - Date.now();
+    // Kiểm tra key và thời hạn
+    const validKey =
+        typeof key === "string" &&
+        /^PHONG-TUS\d+$/.test(key);
 
-        if (remaining <= 0) {
-            dateDisplay.textContent = "Key đã hết hạn!";
-            copyButton.disabled = true;
-            return;
-        }
+    const validExpires =
+        typeof expiresText === "string" &&
+        /^\d+$/.test(expiresText) &&
+        Number.isSafeInteger(Number(expiresText)) &&
+        Number(expiresText) > 0;
 
-        const hours = Math.floor(remaining / 3600000);
-        const minutes = Math.floor((remaining % 3600000) / 60000);
-        const seconds = Math.floor((remaining % 60000) / 1000);
+    const expires = validExpires ? Number(expiresText) : 0;
 
-        dateDisplay.textContent =
-            `Thời gian còn lại: ${hours} giờ ${minutes} phút ${seconds} giây`;
+    let keyValid = false;
 
-        copyButton.disabled = false;
+    function rejectKey(message) {
+        keyValid = false;
+        keyInput.value = "";
+        copyButton.disabled = true;
+        dateDisplay.textContent = message;
     }
 
-    checkExpiration();
-    setInterval(checkExpiration, 1000);
+    // Không cho hiện key nếu thiếu hoặc sai dữ liệu
+    if (!validKey || !validExpires) {
+
+        rejectKey("Key không hợp lệ hoặc thiếu thời hạn!");
+
+    } else {
+
+        // Kiểm tra thời hạn trước khi hiển thị
+        function checkExpiration() {
+
+            const remaining = expires * 1000 - Date.now();
+
+            if (remaining <= 0) {
+                rejectKey("Key đã hết hạn!");
+                return;
+            }
+
+            keyValid = true;
+            keyInput.value = key;
+            copyButton.disabled = false;
+
+            const hours = Math.floor(remaining / 3600000);
+            const minutes = Math.floor((remaining % 3600000) / 60000);
+            const seconds = Math.floor((remaining % 60000) / 1000);
+
+            dateDisplay.textContent =
+                `Thời gian còn lại: ${hours} giờ ${minutes} phút ${seconds} giây`;
+        }
+
+        checkExpiration();
+        setInterval(checkExpiration, 1000);
+    }
 
     // YouTube Music
     const videoId = "aEHmQYHE4PM";
@@ -239,6 +253,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             events: {
                 onReady: function () {
+
                     playerReady = true;
 
                     if (pendingPlay) {
@@ -254,7 +269,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         musicButton.textContent = "⏸️ Pause Music";
                     }
 
-                    else if (
+                    if (
                         event.data === YT.PlayerState.PAUSED ||
                         event.data === YT.PlayerState.ENDED
                     ) {
@@ -281,7 +296,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
-    // Nút Play / Pause Music
+    // Nút Play / Pause
     musicButton.addEventListener("click", function () {
 
         if (!playerReady || !player) {
@@ -300,13 +315,13 @@ document.addEventListener("DOMContentLoaded", function () {
     // Copy Key và tự động phát nhạc
     copyButton.addEventListener("click", async function () {
 
-        if (!Number.isFinite(expires) ||
-            Date.now() >= expires * 1000) {
-            checkExpiration();
+        // Kiểm tra lại thời hạn ngay khi bấm
+        if (!keyValid || Date.now() >= expires * 1000) {
+            rejectKey("Key đã hết hạn hoặc không hợp lệ!");
             return;
         }
 
-        // Yêu cầu phát nhạc khi bấm Copy
+        // Tự động yêu cầu phát nhạc
         startMusic();
 
         try {
