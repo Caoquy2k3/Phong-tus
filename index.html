@@ -39,8 +39,6 @@
         }
         button:hover { background-color:#e9514d; }
         button:disabled { background-color:#ccc; cursor:not-allowed; }
-        .button-logout { background-color:#999; }
-        .button-logout:hover { background-color:#777; }
         .footer { text-align:center; margin-top:16px; color:#555; font-size:14px; }
         #player { display:none; }
         .status { font-size:14px; margin-top:8px; font-weight:bold; }
@@ -65,9 +63,6 @@
                 <button id="copyButton">📋 Copy Key</button>
                 <button id="musicButton">▶️ Play Music</button>
             </div>
-            <div class="button-group" style="margin-top:8px;">
-                <button id="logoutButton" class="button-logout">🚪 Đăng xuất (giữ thiết bị)</button>
-            </div>
         </div>
 
         <div id="deviceInfo" class="device-info"></div>
@@ -82,24 +77,20 @@
     </div>
 
 <script>
-/* ==== KEY SYSTEM v5 (bind cứng 1 máy + khôi phục sau "đăng xuất") ====
-   NGUYÊN TẮC:
-   - deviceId  : LƯU VĨNH VIỄN (không xóa khi logout) -> nhận diện máy
-   - bindings  : { [KEY]: {deviceId, boundAt, expiresAt} } -> key nào thuộc máy nào
-   - currentKey: chỉ là cache hiển thị, CÓ THỂ xóa/khôi phục
-   - Khi mở ?ma=KEY:
-       * Nếu binding[KEY].deviceId === deviceId hiện tại -> OK, khôi phục currentKey
-       * Nếu binding[KEY] chưa có -> bind máy này
-       * Nếu binding[KEY].deviceId khác -> TỪ CHỐI (trừ khi binding đã hết hạn)
-   - "Đăng xuất": xóa currentKey + xóa ?ma trên URL, GIỮ deviceId + bindings
-       -> lần sau mở ?ma=KEY sẽ nhận lại đúng máy cũ, khôi phục key
-===================================================================*/
+/* ==== KEY SYSTEM v4 (bind cứng 1 máy theo ?ma, 7h) ====
+   - ?ma=KEY hợp lệ + CHƯA bind máy nào  -> bind vào máy hiện tại
+   - ?ma=KEY đã bind máy khác            -> TỪ CHỐI (khóa)
+   - ?ma=KEY đã bind đúng máy này         -> OK nếu còn hạn
+   - Không có ?ma                         -> dùng key riêng của máy (như cũ)
+   - Hết hạn 7h -> tự tạo key mới cho máy
+   - Lưu: bindings = { [KEY]: {deviceId, boundAt, expiresAt} }
+=========================================================*/
 (function(){
   const PREFIX = "PHONG-TUS-";
   const RANDOM_LEN = 16;
   const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   const KEY_TTL_MS = 7 * 60 * 60 * 1000; // 7h
-  const STORAGE_CURRENT = "currentKey_v4"; // giữ nguyên tên để tương thích
+  const STORAGE_CURRENT = "currentKey_v4";
   const STORAGE_DEVICE = "deviceId_v1";
   const STORAGE_BINDINGS = "keyBindings_v1";
 
@@ -134,7 +125,7 @@
     return typeof k === "string" && k.startsWith(PREFIX) && k.length === (PREFIX.length + RANDOM_LEN);
   }
 
-  /* ---------- Bindings ---------- */
+  /* ---------- Bindings store: { KEY: {deviceId, boundAt, expiresAt} } ---------- */
   function loadBindings(){
     try {
       const raw = localStorage.getItem(STORAGE_BINDINGS);
@@ -160,7 +151,7 @@
     if (all[key]) { delete all[key]; saveBindings(all); }
   }
 
-  /* ---------- Current key (cache) ---------- */
+  /* ---------- Current key storage (bind device) ---------- */
   function loadCurrent(){
     try {
       const raw = localStorage.getItem(STORAGE_CURRENT);
@@ -186,26 +177,19 @@
       history.replaceState({}, "", newUrl);
     } catch(e){}
   }
-  function clearUrlKey(){
-    try {
-      const newUrl = window.location.origin + window.location.pathname;
-      history.replaceState({}, "", newUrl);
-    } catch(e){}
-  }
 
   /* ---------- Refs ---------- */
   const keyInput = document.getElementById('keyInput');
   const keyStatusEl = document.getElementById('keyStatus');
   const copyBtn = document.getElementById('copyButton');
   const musicBtnEl = document.getElementById('musicButton');
-  const logoutBtn = document.getElementById('logoutButton');
   const deviceInfoEl = document.getElementById('deviceInfo');
 
   const DEVICE_ID = getDeviceId();
   if (deviceInfoEl) deviceInfoEl.textContent = "Mã máy: " + DEVICE_ID.slice(0,8) + "...";
 
   let currentRecord = null;
-  let lockedOut = false;
+  let lockedOut = false; // bị từ chối vì key thuộc máy khác
 
   function formatRemaining(ms){
     if (ms <= 0) return "0s";
@@ -218,24 +202,18 @@
     return `${s}s`;
   }
 
-  /* =====================================================
-     CORE: resolve key
-     Ưu tiên:
-     1. URL có ?ma=KEY hợp lệ  -> xử lý theo binding
-     2. Không có ?ma            -> thử khôi phục từ binding còn hạn
-        (nếu trước đó máy đã bind 1 key còn hạn thì dùng lại)
-     3. Không có gì              -> tạo key mới cho máy
-  ===================================================== */
+  /* ---------- Core: resolve key với bind cứng ---------- */
   function resolveKey(){
     const now = Date.now();
     const urlKey = getParam('ma');
     const urlValid = isValidFormat(urlKey);
+    const stored = loadCurrent();
 
-    /* CASE 1: URL có ?ma hợp lệ */
+    /* CASE 1: Có ?ma hợp lệ trên URL */
     if (urlValid) {
       const binding = getBinding(urlKey);
 
-      // 1a) Chưa có binding -> bind máy này
+      // 1a) Key CHƯA được bind máy nào -> bind vào máy hiện tại
       if (!binding) {
         setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
         currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
@@ -244,14 +222,13 @@
         return;
       }
 
-      // 1b) Binding đúng máy này
+      // 1b) Key đã bind đúng máy này
       if (binding.deviceId === DEVICE_ID) {
+        // nếu binding hết hạn -> reset bind mới (gia hạn mới)
         if (binding.expiresAt <= now) {
-          // binding cũ đã hết hạn -> tạo hạn mới cho chính máy này
           setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
           currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
         } else {
-          // còn hạn -> khôi phục lại (kể cả khi currentKey bị xóa)
           currentRecord = { key: urlKey, expiresAt: binding.expiresAt, deviceId: DEVICE_ID };
         }
         saveCurrent(currentRecord);
@@ -259,14 +236,15 @@
         return;
       }
 
-      // 1c) Binding máy khác + còn hạn -> TỪ CHỐI
+      // 1c) Key đã bind máy KHÁC và còn hạn -> TỪ CHỐI
       if (binding.deviceId !== DEVICE_ID && binding.expiresAt > now) {
+        // Nếu binding hết hạn thì mới cho rebind
         lockedOut = true;
         currentRecord = null;
         return;
       }
 
-      // 1d) Binding máy khác NHƯNG đã hết hạn -> cho rebind máy này
+      // 1d) Key bind máy khác NHƯNG đã hết hạn -> cho rebind máy này
       setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
       currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
       saveCurrent(currentRecord);
@@ -274,46 +252,30 @@
       return;
     }
 
-    /* CASE 2: Không có ?ma -> thử khôi phục từ binding còn hạn của máy này */
+    /* CASE 2: Không có ?ma hợp lệ -> dùng key riêng của máy (như cũ) */
     lockedOut = false;
-
-    // 2a) Có currentRecord còn hạn -> dùng luôn
-    const stored = loadCurrent();
-    if (stored && stored.deviceId === DEVICE_ID && stored.expiresAt > now && isValidFormat(stored.key)) {
-      const b = getBinding(stored.key);
-      // nếu binding của key này cũng thuộc máy này -> OK
-      if (!b || b.deviceId === DEVICE_ID) {
+    if (stored && stored.deviceId === DEVICE_ID) {
+      if (stored.expiresAt > now && isValidFormat(stored.key)) {
         currentRecord = stored;
-        setUrlKey(currentRecord.key);
-        return;
+      } else {
+        clearCurrent();
+        const newKey = generateRandomKey();
+        currentRecord = { key: newKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
+        saveCurrent(currentRecord);
+        setBinding(newKey, DEVICE_ID, currentRecord.expiresAt);
       }
-    }
-
-    // 2b) Không có currentRecord -> tìm trong bindings key nào thuộc máy này còn hạn
-    const all = loadBindings();
-    let foundKey = null, foundExp = 0;
-    for (const k in all) {
-      const b = all[k];
-      if (b && b.deviceId === DEVICE_ID && b.expiresAt > now && isValidFormat(k)) {
-        if (b.expiresAt > foundExp) { foundKey = k; foundExp = b.expiresAt; }
-      }
-    }
-    if (foundKey) {
-      currentRecord = { key: foundKey, expiresAt: foundExp, deviceId: DEVICE_ID };
+    } else {
+      if (stored && stored.deviceId !== DEVICE_ID) clearCurrent();
+      const newKey = generateRandomKey();
+      currentRecord = { key: newKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
       saveCurrent(currentRecord);
-      setUrlKey(currentRecord.key);
-      return;
+      setBinding(newKey, DEVICE_ID, currentRecord.expiresAt);
     }
-
-    // 2c) Không có gì -> tạo key mới cho máy
-    const newKey = generateRandomKey();
-    currentRecord = { key: newKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
-    saveCurrent(currentRecord);
-    setBinding(newKey, DEVICE_ID, currentRecord.expiresAt);
     setUrlKey(currentRecord.key);
   }
 
   function updateKeyStatus(){
+    // Trạng thái bị khóa (key thuộc máy khác)
     if (lockedOut) {
       keyStatusEl.className = "status locked";
       keyStatusEl.textContent = "⛔ Key này đã được kích hoạt trên máy khác!";
@@ -339,7 +301,11 @@
       setTimeout(function(){
         if (currentRecord && currentRecord.key) clearBinding(currentRecord.key);
         clearCurrent();
-        clearUrlKey();
+        // Bỏ ?ma cũ, tạo key mới cho máy
+        try {
+          const newUrl = window.location.origin + window.location.pathname;
+          history.replaceState({}, "", newUrl);
+        } catch(e){}
         resolveKey();
         updateKeyStatus();
       }, 800);
@@ -347,7 +313,12 @@
   }
 
   resolveKey();
-  if (!lockedOut && currentRecord && keyInput) keyInput.value = currentRecord.key;
+  if (!lockedOut && currentRecord) {
+    if (keyInput) keyInput.value = currentRecord.key;
+    // ghi nhận binding cho key từ URL
+    const b = getBinding(currentRecord.key);
+    if (!b) setBinding(currentRecord.key, DEVICE_ID, currentRecord.expiresAt);
+  }
   updateKeyStatus();
   setInterval(updateKeyStatus, 1000);
 
@@ -399,35 +370,7 @@
     });
   }
 
-  /* ---------- Đăng xuất (GIỮ deviceId + bindings) ---------- */
-  if (logoutBtn) {
-    logoutBtn.addEventListener('click', function(){
-      if (!confirm("Đăng xuất khỏi key hiện tại?\nThiết bị này vẫn được giữ để đăng nhập lại sau.")) return;
-
-      // Xóa currentKey (cache) nhưng KHÔNG xóa binding & deviceId
-      clearCurrent();
-
-      // Bỏ ?ma trên URL để không tự bind lại ngay
-      clearUrlKey();
-
-      lockedOut = false;
-      currentRecord = null;
-
-      if (keyInput) keyInput.value = "";
-      keyStatusEl.className = "status warn";
-      keyStatusEl.textContent = "🚪 Đã đăng xuất. Mở lại link ?ma=KEY để đăng nhập.";
-      if (copyBtn) copyBtn.disabled = true;
-      if (musicBtnEl) musicBtnEl.disabled = true;
-
-      // Dừng nhạc nếu đang phát
-      try {
-        if (typeof ytPlayer !== 'undefined' && ytPlayerReady) ytPlayer.pauseVideo();
-        if (typeof musicButtonUpdateState === 'function') musicButtonUpdateState(false);
-      } catch(e){}
-    });
-  }
-
-  /* ---------- Utils ---------- */
+  /* ---------- Utils public ---------- */
   window.__KEY_UTILS = {
     generateRandomKey,
     isValidFormat,
@@ -436,20 +379,22 @@
     isExpired: () => lockedOut || !currentRecord || currentRecord.expiresAt <= Date.now(),
     isLocked: () => lockedOut,
     getRemainingMs: () => currentRecord ? (currentRecord.expiresAt - Date.now()) : 0,
-    getBinding,
-    loadBindings
+    getBinding
   };
 
   window.handleQueryParams = function(){
     const params = new URLSearchParams(window.location.search);
     const getkey = params.get('getkey');
     if (getkey === '1') {
-      if (lockedOut) return;
+      if (lockedOut) return; // không cho tạo mới khi bị khóa
       if (currentRecord && currentRecord.expiresAt > Date.now()) { /* giữ nguyên */ }
       else {
         if (currentRecord && currentRecord.key) clearBinding(currentRecord.key);
         clearCurrent();
-        clearUrlKey();
+        try {
+          const newUrl = window.location.origin + window.location.pathname;
+          history.replaceState({}, "", newUrl);
+        } catch(e){}
         resolveKey();
         updateKeyStatus();
       }
