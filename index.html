@@ -1,67 +1,67 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title>Key Ngày Hôm Nay Là</title>
-    <style>
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #f9f5f3;
-            margin: 0;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-        }
-        .loading-container {
-            text-align: center;
-            padding: 20px;
-            border: 2px solid #ef8682;
-            border-radius: 10px;
-            box-shadow: 0 0 20px rgba(0,0,0,0.2);
-            background-color: #fff;
-            width: 80vw;
-            max-width: 420px;
-        }
-        h1 { color: #03fcec; font-size: 28px; margin-bottom: 12px; }
-        .key-label { font-size: 14px; color: #888; margin-bottom: 5px; }
-        .key-container { display:flex; flex-direction:column; align-items:center; }
-        input {
-            text-align:center; width:80%; padding:12px; margin-bottom:12px;
-            border:2px solid #fc0303; border-radius:8px; font-size:16px;
-            background:#f8f8f8; font-weight:bold;
-        }
-        .button-group { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-        button {
-            background-color:#ef8682; color:#fff; padding:12px 18px; border:none;
-            border-radius:8px; cursor:pointer; font-size:15px; min-width:140px;
-        }
-        button:hover { background-color:#e9514d; }
-        button:disabled { background-color:#ccc; cursor:not-allowed; }
-        .footer { text-align:center; margin-top:16px; color:#555; font-size:14px; }
-        #player { display:none; }
-        .status { font-size:14px; margin-top:8px; font-weight:bold; }
-        .status.ok { color:#0a0; }
-        .status.expired { color:#d00; }
-        .status.warn { color:#e67e00; }
-        .status.locked { color:#d00; }
-        .device-info { font-size:11px; color:#999; margin-top:6px; word-break:break-all; }
-    </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Key Ngày Hôm Nay Là</title>
+<style>
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background-color: #f9f5f3;
+        margin: 0;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+    }
+    .loading-container {
+        text-align: center;
+        padding: 20px;
+        border: 2px solid #ef8682;
+        border-radius: 10px;
+        box-shadow: 0 0 20px rgba(0,0,0,0.2);
+        background-color: #fff;
+        width: 80vw;
+        max-width: 420px;
+    }
+    h1 { color: #03fcec; font-size: 28px; margin-bottom: 12px; }
+    .key-label { font-size: 14px; color: #888; margin-bottom: 5px; }
+    .key-container { display:flex; flex-direction:column; align-items:center; }
+    input {
+        text-align:center; width:80%; padding:12px; margin-bottom:12px;
+        border:2px solid #fc0303; border-radius:8px; font-size:16px;
+        background:#f8f8f8; font-weight:bold;
+    }
+    .button-group { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+    button {
+        background-color:#ef8682; color:#fff; padding:12px 18px; border:none;
+        border-radius:8px; cursor:pointer; font-size:15px; min-width:140px;
+    }
+    button:hover { background-color:#e9514d; }
+    button:disabled { background-color:#ccc; cursor:not-allowed; }
+    .footer { text-align:center; margin-top:16px; color:#555; font-size:14px; }
+    #player { display:none; }
+    .status { font-size:14px; margin-top:8px; font-weight:bold; }
+    .status.ok { color:#0a0; }
+    .status.expired { color:#d00; }
+    .status.warn { color:#e67e00; }
+    .status.locked { color:#d00; }
+    .device-info { font-size:11px; color:#999; margin-top:6px; word-break:break-all; }
+</style>
 </head>
 <body>
     <div id="player"></div>
 
     <div class="loading-container">
         <h1>🔑 KEY CỦA BẠN LÀ</h1>
-        <div class="key-label">(Key gắn cứng 1 máy — hết hạn sau 7 tiếng)</div>
+        <div class="key-label">(Key lấy từ GitHub — kiểm tra định kỳ)</div>
 
         <div class="key-container">
-            <input type="text" id="keyInput" readonly />
-            <div id="keyStatus" class="status ok"></div>
+            <input type="text" id="keyInput" readonly placeholder="Đang tải..." />
+            <div id="keyStatus" class="status warn">⏳ Đang kiểm tra key...</div>
             <div class="button-group" style="margin-top:8px;">
-                <button id="copyButton">📋 Copy Key</button>
-                <button id="musicButton">▶️ Play Music</button>
+                <button id="copyButton" disabled>📋 Copy Key</button>
+                <button id="musicButton" disabled>▶️ Play Music</button>
             </div>
         </div>
 
@@ -77,330 +77,255 @@
     </div>
 
 <script>
-/* ==== KEY SYSTEM v4 (bind cứng 1 máy theo ?ma, 7h) ====
-   - ?ma=KEY hợp lệ + CHƯA bind máy nào  -> bind vào máy hiện tại
-   - ?ma=KEY đã bind máy khác            -> TỪ CHỐI (khóa)
-   - ?ma=KEY đã bind đúng máy này         -> OK nếu còn hạn
-   - Không có ?ma                         -> dùng key riêng của máy (như cũ)
-   - Hết hạn 7h -> tự tạo key mới cho máy
-   - Lưu: bindings = { [KEY]: {deviceId, boundAt, expiresAt} }
+/* =========================================================
+   KEY SYSTEM v5 — GitHub JSON
+   JSON mẫu:
+   {
+     "key": "PHONG-TUS-XXXXXXXXXXXXXXX",
+     "status": "active",
+     "expires_at": "2025-12-31T23:59:59Z"
+   }
+   - status phải là "active"
+   - expires_at là ISO 8601 (UTC hoặc có múi giờ)
+   - Website re-check mỗi 60s và khi tab foreground
+   - Lỗi mạng/JSON -> khóa chức năng, KHÔNG tự cấp key
 =========================================================*/
+
+/* >>>>>>>>> ĐỔI URL NÀY THÀNH RAW GITHUB JSON CỦA BẠN <<<<<<<<<< */
+const KEY_JSON_URL = "https://raw.githubusercontent.com/USER/REPO/main/key.json";
+/* Ví dụ: https://raw.githubusercontent.com/duykhanh/keydata/main/key.json */
+
+/* Tần suất kiểm tra lại (ms) */
+const RECHECK_INTERVAL_MS = 60 * 1000; // 60 giây
+
 (function(){
-  const PREFIX = "PHONG-TUS-";
-  const RANDOM_LEN = 16;
-  const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const KEY_TTL_MS = 7 * 60 * 60 * 1000; // 7h
-  const STORAGE_CURRENT = "currentKey_v4";
-  const STORAGE_DEVICE = "deviceId_v1";
-  const STORAGE_BINDINGS = "keyBindings_v1";
-
-  /* ---------- Device ID ---------- */
-  function uuidv4(){
-    if (window.crypto && crypto.randomUUID) {
-      try { return crypto.randomUUID(); } catch(e){}
-    }
-    return 'xxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){
-      const r = Math.random()*16|0, v = c === 'x' ? r : (r&0x3|0x8);
-      return v.toString(16);
-    });
-  }
-  function getDeviceId(){
-    try {
-      let id = localStorage.getItem(STORAGE_DEVICE);
-      if (!id) { id = uuidv4(); localStorage.setItem(STORAGE_DEVICE, id); }
-      return id;
-    } catch(e) {
-      if (!window.__sessionDeviceId) window.__sessionDeviceId = uuidv4();
-      return window.__sessionDeviceId;
-    }
-  }
-
-  /* ---------- Key gen ---------- */
-  function generateRandomKey() {
-    let p = "";
-    for (let i = 0; i < RANDOM_LEN; i++) p += CHARS.charAt(Math.floor(Math.random() * CHARS.length));
-    return PREFIX + p;
-  }
-  function isValidFormat(k) {
-    return typeof k === "string" && k.startsWith(PREFIX) && k.length === (PREFIX.length + RANDOM_LEN);
-  }
-
-  /* ---------- Bindings store: { KEY: {deviceId, boundAt, expiresAt} } ---------- */
-  function loadBindings(){
-    try {
-      const raw = localStorage.getItem(STORAGE_BINDINGS);
-      const obj = raw ? JSON.parse(raw) : {};
-      return (obj && typeof obj === 'object') ? obj : {};
-    } catch(e){ return {}; }
-  }
-  function saveBindings(obj){
-    try { localStorage.setItem(STORAGE_BINDINGS, JSON.stringify(obj)); } catch(e){}
-  }
-  function getBinding(key){
-    if (!key) return null;
-    const b = loadBindings()[key];
-    return (b && typeof b.deviceId === 'string' && typeof b.expiresAt === 'number') ? b : null;
-  }
-  function setBinding(key, deviceId, expiresAt){
-    const all = loadBindings();
-    all[key] = { deviceId, boundAt: Date.now(), expiresAt };
-    saveBindings(all);
-  }
-  function clearBinding(key){
-    const all = loadBindings();
-    if (all[key]) { delete all[key]; saveBindings(all); }
-  }
-
-  /* ---------- Current key storage (bind device) ---------- */
-  function loadCurrent(){
-    try {
-      const raw = localStorage.getItem(STORAGE_CURRENT);
-      if (!raw) return null;
-      const obj = JSON.parse(raw);
-      if (!obj || typeof obj.key !== 'string' || typeof obj.expiresAt !== 'number' || typeof obj.deviceId !== 'string') return null;
-      return obj;
-    } catch(e){ return null; }
-  }
-  function saveCurrent(rec){ try { localStorage.setItem(STORAGE_CURRENT, JSON.stringify(rec)); } catch(e){} }
-  function clearCurrent(){ try { localStorage.removeItem(STORAGE_CURRENT); } catch(e){} }
-
-  function getParam(name) {
-    try { const u = new URL(window.location.href); return u.searchParams.get(name); }
-    catch (e) {
-      const m = window.location.search.match(new RegExp('[?&]' + name + '=([^&]+)'));
-      return m ? decodeURIComponent(m[1]) : null;
-    }
-  }
-  function setUrlKey(k){
-    try {
-      const newUrl = window.location.origin + window.location.pathname + "?ma=" + encodeURIComponent(k);
-      history.replaceState({}, "", newUrl);
-    } catch(e){}
-  }
-
-  /* ---------- Refs ---------- */
-  const keyInput = document.getElementById('keyInput');
-  const keyStatusEl = document.getElementById('keyStatus');
-  const copyBtn = document.getElementById('copyButton');
+  const keyInput   = document.getElementById('keyInput');
+  const keyStatusEl= document.getElementById('keyStatus');
+  const copyBtn    = document.getElementById('copyButton');
   const musicBtnEl = document.getElementById('musicButton');
   const deviceInfoEl = document.getElementById('deviceInfo');
 
-  const DEVICE_ID = getDeviceId();
-  if (deviceInfoEl) deviceInfoEl.textContent = "Mã máy: " + DEVICE_ID.slice(0,8) + "...";
+  let state = {
+    valid: false,
+    reason: 'init',      // 'init' | 'network' | 'json' | 'inactive' | 'expired' | 'ok'
+    key: '',
+    expiresAt: 0,        // ms
+    lastCheck: 0
+  };
 
-  let currentRecord = null;
-  let lockedOut = false; // bị từ chối vì key thuộc máy khác
+  /* ---------- Fetch JSON ---------- */
+  async function fetchKeyData(){
+    const url = KEY_JSON_URL + (KEY_JSON_URL.includes('?') ? '&' : '?') + '_t=' + Date.now();
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    return data;
+  }
+
+  function parseExpires(s){
+    if (!s) return NaN;
+    const t = Date.parse(s);
+    return isNaN(t) ? NaN : t;
+  }
+
+  /* ---------- Đánh giá dữ liệu ---------- */
+  function evaluate(data){
+    // Không có data
+    if (!data || typeof data !== 'object') {
+      return { valid:false, reason:'json', key:'', expiresAt:0 };
+    }
+    const key = typeof data.key === 'string' ? data.key.trim() : '';
+    const status = typeof data.status === 'string' ? data.status.trim().toLowerCase() : '';
+    const expiresAt = parseExpires(data.expires_at);
+
+    if (!key) return { valid:false, reason:'json', key:'', expiresAt:0 };
+    if (status !== 'active') return { valid:false, reason:'inactive', key, expiresAt: isNaN(expiresAt)?0:expiresAt };
+    if (isNaN(expiresAt)) return { valid:false, reason:'json', key, expiresAt:0 };
+    if (expiresAt <= Date.now()) return { valid:false, reason:'expired', key, expiresAt };
+
+    return { valid:true, reason:'ok', key, expiresAt };
+  }
+
+  /* ---------- Áp dụng kết quả vào UI ---------- */
+  function applyResult(result){
+    state.valid = result.valid;
+    state.reason = result.reason;
+    state.key = result.key || '';
+    state.expiresAt = result.expiresAt || 0;
+    state.lastCheck = Date.now();
+
+    if (!result.valid) {
+      // Khóa chức năng
+      keyInput.value = result.key || '';
+      keyInput.placeholder = 'Không có key hợp lệ';
+      copyBtn.disabled = true;
+      musicBtnEl.disabled = true;
+      if (musicBtnEl.textContent.includes('Pause')) musicBtnEl.textContent = '▶️ Play Music';
+
+      switch (result.reason) {
+        case 'network':
+          keyStatusEl.className = 'status locked';
+          keyStatusEl.textContent = '⛔ Không có mạng / không đọc được JSON — đã khóa chức năng';
+          break;
+        case 'json':
+          keyStatusEl.className = 'status locked';
+          keyStatusEl.textContent = '⛔ Dữ liệu key không hợp lệ — đã khóa chức năng';
+          break;
+        case 'inactive':
+          keyStatusEl.className = 'status locked';
+          keyStatusEl.textContent = '⛔ Key không ở trạng thái active — đã khóa chức năng';
+          break;
+        case 'expired':
+          keyStatusEl.className = 'status expired';
+          keyStatusEl.textContent = '⛔ Key đã hết hạn — đã khóa chức năng';
+          break;
+        default:
+          keyStatusEl.className = 'status locked';
+          keyStatusEl.textContent = '⛔ Key không hợp lệ';
+      }
+      // Dừng nhạc nếu đang phát
+      try {
+        if (typeof ytPlayer !== 'undefined' && ytPlayerReady) {
+          const st = ytPlayer.getPlayerState();
+          if (st === 1) { ytPlayer.pauseVideo(); musicButtonUpdateState(false); }
+        }
+      } catch(e){}
+      return;
+    }
+
+    // Hợp lệ
+    keyInput.value = result.key;
+    copyBtn.disabled = false;
+    musicBtnEl.disabled = false;
+    updateLiveStatus();
+  }
+
+  /* ---------- Cập nhật đếm ngược mỗi giây ---------- */
+  function updateLiveStatus(){
+    if (!state.valid) return;
+    const remain = state.expiresAt - Date.now();
+    if (remain <= 0) {
+      // Hết hạn ngay lúc đang chạy -> khóa + recheck
+      state.valid = false;
+      state.reason = 'expired';
+      keyStatusEl.className = 'status expired';
+      keyStatusEl.textContent = '⛔ Key đã hết hạn — đã khóa chức năng';
+      copyBtn.disabled = true;
+      musicBtnEl.disabled = true;
+      try {
+        if (typeof ytPlayer !== 'undefined' && ytPlayerReady) {
+          const st = ytPlayer.getPlayerState();
+          if (st === 1) { ytPlayer.pauseVideo(); musicButtonUpdateState(false); }
+        }
+      } catch(e){}
+      checkNow();
+      return;
+    }
+    keyStatusEl.className = 'status ok';
+    keyStatusEl.textContent = '✅ Key còn hạn: ' + formatRemaining(remain);
+  }
 
   function formatRemaining(ms){
-    if (ms <= 0) return "0s";
+    if (ms <= 0) return '0s';
     const totalSec = Math.floor(ms/1000);
-    const h = Math.floor(totalSec/3600);
+    const d = Math.floor(totalSec/86400);
+    const h = Math.floor((totalSec%86400)/3600);
     const m = Math.floor((totalSec%3600)/60);
     const s = totalSec%60;
+    if (d > 0) return `${d}d ${String(h).padStart(2,'0')}h ${String(m).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`;
     if (h > 0) return `${h}h ${String(m).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`;
     if (m > 0) return `${m}m ${String(s).padStart(2,'0')}s`;
     return `${s}s`;
   }
 
-  /* ---------- Core: resolve key với bind cứng ---------- */
-  function resolveKey(){
-    const now = Date.now();
-    const urlKey = getParam('ma');
-    const urlValid = isValidFormat(urlKey);
-    const stored = loadCurrent();
-
-    /* CASE 1: Có ?ma hợp lệ trên URL */
-    if (urlValid) {
-      const binding = getBinding(urlKey);
-
-      // 1a) Key CHƯA được bind máy nào -> bind vào máy hiện tại
-      if (!binding) {
-        setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
-        currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
-        saveCurrent(currentRecord);
-        lockedOut = false;
-        return;
-      }
-
-      // 1b) Key đã bind đúng máy này
-      if (binding.deviceId === DEVICE_ID) {
-        // nếu binding hết hạn -> reset bind mới (gia hạn mới)
-        if (binding.expiresAt <= now) {
-          setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
-          currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
-        } else {
-          currentRecord = { key: urlKey, expiresAt: binding.expiresAt, deviceId: DEVICE_ID };
-        }
-        saveCurrent(currentRecord);
-        lockedOut = false;
-        return;
-      }
-
-      // 1c) Key đã bind máy KHÁC và còn hạn -> TỪ CHỐI
-      if (binding.deviceId !== DEVICE_ID && binding.expiresAt > now) {
-        // Nếu binding hết hạn thì mới cho rebind
-        lockedOut = true;
-        currentRecord = null;
-        return;
-      }
-
-      // 1d) Key bind máy khác NHƯNG đã hết hạn -> cho rebind máy này
-      setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
-      currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
-      saveCurrent(currentRecord);
-      lockedOut = false;
-      return;
+  /* ---------- Kiểm tra chính ---------- */
+  let checking = false;
+  async function checkNow(){
+    if (checking) return;
+    checking = true;
+    if (!state.valid) {
+      keyStatusEl.className = 'status warn';
+      keyStatusEl.textContent = '⏳ Đang kiểm tra key...';
     }
-
-    /* CASE 2: Không có ?ma hợp lệ -> dùng key riêng của máy (như cũ) */
-    lockedOut = false;
-    if (stored && stored.deviceId === DEVICE_ID) {
-      if (stored.expiresAt > now && isValidFormat(stored.key)) {
-        currentRecord = stored;
-      } else {
-        clearCurrent();
-        const newKey = generateRandomKey();
-        currentRecord = { key: newKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
-        saveCurrent(currentRecord);
-        setBinding(newKey, DEVICE_ID, currentRecord.expiresAt);
-      }
-    } else {
-      if (stored && stored.deviceId !== DEVICE_ID) clearCurrent();
-      const newKey = generateRandomKey();
-      currentRecord = { key: newKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
-      saveCurrent(currentRecord);
-      setBinding(newKey, DEVICE_ID, currentRecord.expiresAt);
-    }
-    setUrlKey(currentRecord.key);
-  }
-
-  function updateKeyStatus(){
-    // Trạng thái bị khóa (key thuộc máy khác)
-    if (lockedOut) {
-      keyStatusEl.className = "status locked";
-      keyStatusEl.textContent = "⛔ Key này đã được kích hoạt trên máy khác!";
-      if (keyInput) keyInput.value = "";
-      if (copyBtn) copyBtn.disabled = true;
-      if (musicBtnEl) musicBtnEl.disabled = true;
-      return;
-    }
-    if (!currentRecord || !keyStatusEl) return;
-    const now = Date.now();
-    const remain = currentRecord.expiresAt - now;
-    if (remain > 0) {
-      keyStatusEl.className = "status ok";
-      keyStatusEl.textContent = "✅ Key còn hạn: " + formatRemaining(remain);
-      if (keyInput) keyInput.value = currentRecord.key;
-      if (copyBtn) copyBtn.disabled = false;
-      if (musicBtnEl) musicBtnEl.disabled = false;
-    } else {
-      keyStatusEl.className = "status expired";
-      keyStatusEl.textContent = "⛔ Key đã hết hạn (đang tạo key mới...)";
-      if (copyBtn) copyBtn.disabled = true;
-      if (musicBtnEl) musicBtnEl.disabled = true;
-      setTimeout(function(){
-        if (currentRecord && currentRecord.key) clearBinding(currentRecord.key);
-        clearCurrent();
-        // Bỏ ?ma cũ, tạo key mới cho máy
-        try {
-          const newUrl = window.location.origin + window.location.pathname;
-          history.replaceState({}, "", newUrl);
-        } catch(e){}
-        resolveKey();
-        updateKeyStatus();
-      }, 800);
+    try {
+      const data = await fetchKeyData();
+      const result = evaluate(data);
+      applyResult(result);
+    } catch (err) {
+      // Không có mạng / lỗi JSON -> khóa chức năng
+      applyResult({ valid:false, reason:'network', key: state.key || '', expiresAt:0 });
+    } finally {
+      checking = false;
     }
   }
 
-  resolveKey();
-  if (!lockedOut && currentRecord) {
-    if (keyInput) keyInput.value = currentRecord.key;
-    // ghi nhận binding cho key từ URL
-    const b = getBinding(currentRecord.key);
-    if (!b) setBinding(currentRecord.key, DEVICE_ID, currentRecord.expiresAt);
-  }
-  updateKeyStatus();
-  setInterval(updateKeyStatus, 1000);
-
-  /* ---------- Copy + Auto-play ---------- */
-  function fallbackCopy(text) {
-    const ta = document.createElement("textarea");
+  /* ---------- Copy ---------- */
+  function fallbackCopy(text){
+    const ta = document.createElement('textarea');
     ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "absolute";
-    ta.style.left = "-9999px";
+    ta.setAttribute('readonly','');
+    ta.style.position='absolute';
+    ta.style.left='-9999px';
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand("copy"); }
-    catch(e) { prompt("Copy the key manually:", text); }
+    try { document.execCommand('copy'); }
+    catch(e){ prompt('Copy the key manually:', text); }
     document.body.removeChild(ta);
   }
   function copyText(t){
     if (!t) return Promise.resolve();
-    if (navigator.clipboard && navigator.clipboard.writeText) {
+    if (navigator.clipboard && navigator.clipboard.writeText){
       return navigator.clipboard.writeText(t).catch(()=> fallbackCopy(t));
-    } else { fallbackCopy(t); return Promise.resolve(); }
-  }
-
-  if (copyBtn) {
-    copyBtn.addEventListener('click', async function(){
-      if (lockedOut) { alert("Key thuộc máy khác, không thể copy!"); return; }
-      if (currentRecord && currentRecord.expiresAt <= Date.now()) {
-        alert("Key đã hết hạn, không thể copy!");
-        return;
-      }
-      await copyText(currentRecord.key);
-
-      const originalText = copyBtn.textContent;
-      copyBtn.textContent = '✅ Đã copy!';
-      setTimeout(()=> copyBtn.textContent = originalText, 1800);
-
-      try {
-        if (typeof window.ensureMusicPlaying === 'function') {
-          window.ensureMusicPlaying();
-        } else if (typeof ytPlayer !== 'undefined' && ytPlayerReady) {
-          ytPlayer.playVideo();
-          if (typeof musicButtonUpdateState === 'function') musicButtonUpdateState(true);
-        } else {
-          if (typeof initYouTubePlayer === 'function') initYouTubePlayer();
-          window.playWhenReady = true;
-          if (typeof musicButtonUpdateState === 'function') musicButtonUpdateState(true, '...Loading');
-        }
-      } catch(e) {}
-    });
-  }
-
-  /* ---------- Utils public ---------- */
-  window.__KEY_UTILS = {
-    generateRandomKey,
-    isValidFormat,
-    getCurrent: () => currentRecord,
-    getDeviceId: () => DEVICE_ID,
-    isExpired: () => lockedOut || !currentRecord || currentRecord.expiresAt <= Date.now(),
-    isLocked: () => lockedOut,
-    getRemainingMs: () => currentRecord ? (currentRecord.expiresAt - Date.now()) : 0,
-    getBinding
-  };
-
-  window.handleQueryParams = function(){
-    const params = new URLSearchParams(window.location.search);
-    const getkey = params.get('getkey');
-    if (getkey === '1') {
-      if (lockedOut) return; // không cho tạo mới khi bị khóa
-      if (currentRecord && currentRecord.expiresAt > Date.now()) { /* giữ nguyên */ }
-      else {
-        if (currentRecord && currentRecord.key) clearBinding(currentRecord.key);
-        clearCurrent();
-        try {
-          const newUrl = window.location.origin + window.location.pathname;
-          history.replaceState({}, "", newUrl);
-        } catch(e){}
-        resolveKey();
-        updateKeyStatus();
-      }
     }
+    fallbackCopy(t);
+    return Promise.resolve();
+  }
+
+  copyBtn.addEventListener('click', async function(){
+    if (!state.valid) { alert('Key không hợp lệ hoặc đã hết hạn, không thể copy!'); return; }
+    await copyText(state.key);
+    const originalText = copyBtn.textContent;
+    copyBtn.textContent = '✅ Đã copy!';
+    setTimeout(()=> copyBtn.textContent = originalText, 1800);
+
+    try {
+      if (typeof window.ensureMusicPlaying === 'function') {
+        window.ensureMusicPlaying();
+      } else if (typeof ytPlayer !== 'undefined' && ytPlayerReady) {
+        ytPlayer.playVideo();
+        if (typeof musicButtonUpdateState === 'function') musicButtonUpdateState(true);
+      } else {
+        if (typeof initYouTubePlayer === 'function') initYouTubePlayer();
+        window.playWhenReady = true;
+        if (typeof musicButtonUpdateState === 'function') musicButtonUpdateState(true, '...Loading');
+      }
+    } catch(e){}
+  });
+
+  /* ---------- Khởi động ---------- */
+  if (deviceInfoEl) deviceInfoEl.textContent = '';
+  checkNow();
+  setInterval(checkNow, RECHECK_INTERVAL_MS);
+  setInterval(updateLiveStatus, 1000);
+
+  // Re-check khi tab/app quay lại foreground
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden) checkNow();
+  });
+  window.addEventListener('focus', checkNow);
+  window.addEventListener('online', checkNow);
+
+  /* ---------- API công khai ---------- */
+  window.__KEY_UTILS = {
+    getCurrent: () => state.valid ? { key: state.key, expiresAt: state.expiresAt } : null,
+    isExpired: () => !state.valid,
+    isLocked: () => !state.valid,
+    getRemainingMs: () => state.valid ? (state.expiresAt - Date.now()) : 0,
+    getState: () => ({ ...state }),
+    refresh: checkNow
   };
 
+  window.handleQueryParams = function(){ /* không còn tạo key tự động */ };
 })();
 </script>
 
@@ -464,7 +389,7 @@ function onYouTubeIframeAPIReady(){
 const musicBtn = document.getElementById('musicButton');
 musicBtn.addEventListener('click', function(){
     if (window.__KEY_UTILS && window.__KEY_UTILS.isExpired()) {
-        alert("Key đã hết hạn hoặc bị khóa, không thể phát nhạc!");
+        alert('Key không hợp lệ hoặc đã hết hạn, không thể phát nhạc!');
         return;
     }
     toggleMusic();
@@ -504,7 +429,6 @@ function musicButtonUpdateState(isPlaying, overrideText){
 
 window.addEventListener('load', function(){
     updateTime();
-    if (typeof handleQueryParams === 'function') handleQueryParams();
     initYouTubePlayer();
 });
 </script>
