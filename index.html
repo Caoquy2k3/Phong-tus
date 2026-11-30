@@ -39,12 +39,16 @@
         }
         button:hover { background-color:#e9514d; }
         button:disabled { background-color:#ccc; cursor:not-allowed; }
+        .button-logout { background-color:#999; }
+        .button-logout:hover { background-color:#777; }
         .footer { text-align:center; margin-top:16px; color:#555; font-size:14px; }
         #player { display:none; }
         .status { font-size:14px; margin-top:8px; font-weight:bold; }
         .status.ok { color:#0a0; }
         .status.expired { color:#d00; }
         .status.warn { color:#e67e00; }
+        .status.locked { color:#d00; }
+        .device-info { font-size:11px; color:#999; margin-top:6px; word-break:break-all; }
     </style>
 </head>
 <body>
@@ -52,7 +56,7 @@
 
     <div class="loading-container">
         <h1>🔑 KEY CỦA BẠN LÀ</h1>
-        <div class="key-label">(Key tự động tạo hoặc lấy từ tham số ma)</div>
+        <div class="key-label">(Key gắn cứng 1 máy — hết hạn sau 7 tiếng)</div>
 
         <div class="key-container">
             <input type="text" id="keyInput" readonly />
@@ -61,7 +65,12 @@
                 <button id="copyButton">📋 Copy Key</button>
                 <button id="musicButton">▶️ Play Music</button>
             </div>
+            <div class="button-group" style="margin-top:8px;">
+                <button id="logoutButton" class="button-logout">🚪 Đăng xuất (giữ thiết bị)</button>
+            </div>
         </div>
+
+        <div id="deviceInfo" class="device-info"></div>
 
         <div id="dateDisplay" style="margin-top:10px; font-size:18px; color:#555;"></div>
         <div class="footer">
@@ -73,107 +82,130 @@
     </div>
 
 <script>
-/* ==== KEY SYSTEM (updated: 1 key / 7h expiry) ====
-   - Format: PHONG-TUS- + 16 ký tự [A-Z0-9]
-   - If ?ma present & valid & not expired -> dùng key đó
-   - Nếu key đã có & còn hạn -> giữ nguyên (không cho tạo mới)
-   - Nếu key hết hạn -> tạo key mới (thay thế)
-   - Lưu key + hạn vào localStorage 'currentKey' {key, expiresAt}
-   - Cũng lưu 'usedKeys' để tránh trùng (giữ chức năng cũ)
-   - Cập nhật URL ?ma=KEY
-   - Cung cấp window.__KEY_UTILS
-=================================================*/
+/* ==== KEY SYSTEM v5 (bind cứng 1 máy + khôi phục sau "đăng xuất") ====
+   NGUYÊN TẮC:
+   - deviceId  : LƯU VĨNH VIỄN (không xóa khi logout) -> nhận diện máy
+   - bindings  : { [KEY]: {deviceId, boundAt, expiresAt} } -> key nào thuộc máy nào
+   - currentKey: chỉ là cache hiển thị, CÓ THỂ xóa/khôi phục
+   - Khi mở ?ma=KEY:
+       * Nếu binding[KEY].deviceId === deviceId hiện tại -> OK, khôi phục currentKey
+       * Nếu binding[KEY] chưa có -> bind máy này
+       * Nếu binding[KEY].deviceId khác -> TỪ CHỐI (trừ khi binding đã hết hạn)
+   - "Đăng xuất": xóa currentKey + xóa ?ma trên URL, GIỮ deviceId + bindings
+       -> lần sau mở ?ma=KEY sẽ nhận lại đúng máy cũ, khôi phục key
+===================================================================*/
 (function(){
   const PREFIX = "PHONG-TUS-";
   const RANDOM_LEN = 16;
   const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const KEY_TTL_MS = 7 * 60 * 60 * 1000; // 7 tiếng
-  const STORAGE_CURRENT = "currentKey_v2";
+  const KEY_TTL_MS = 7 * 60 * 60 * 1000; // 7h
+  const STORAGE_CURRENT = "currentKey_v4"; // giữ nguyên tên để tương thích
+  const STORAGE_DEVICE = "deviceId_v1";
+  const STORAGE_BINDINGS = "keyBindings_v1";
 
+  /* ---------- Device ID ---------- */
+  function uuidv4(){
+    if (window.crypto && crypto.randomUUID) {
+      try { return crypto.randomUUID(); } catch(e){}
+    }
+    return 'xxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){
+      const r = Math.random()*16|0, v = c === 'x' ? r : (r&0x3|0x8);
+      return v.toString(16);
+    });
+  }
+  function getDeviceId(){
+    try {
+      let id = localStorage.getItem(STORAGE_DEVICE);
+      if (!id) { id = uuidv4(); localStorage.setItem(STORAGE_DEVICE, id); }
+      return id;
+    } catch(e) {
+      if (!window.__sessionDeviceId) window.__sessionDeviceId = uuidv4();
+      return window.__sessionDeviceId;
+    }
+  }
+
+  /* ---------- Key gen ---------- */
   function generateRandomKey() {
     let p = "";
-    for (let i = 0; i < RANDOM_LEN; i++) {
-      p += CHARS.charAt(Math.floor(Math.random() * CHARS.length));
-    }
+    for (let i = 0; i < RANDOM_LEN; i++) p += CHARS.charAt(Math.floor(Math.random() * CHARS.length));
     return PREFIX + p;
   }
+  function isValidFormat(k) {
+    return typeof k === "string" && k.startsWith(PREFIX) && k.length === (PREFIX.length + RANDOM_LEN);
+  }
 
-  function _loadUsed() {
+  /* ---------- Bindings ---------- */
+  function loadBindings(){
     try {
-      const raw = localStorage.getItem("usedKeys");
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr : [];
-    } catch (e) { return []; }
+      const raw = localStorage.getItem(STORAGE_BINDINGS);
+      const obj = raw ? JSON.parse(raw) : {};
+      return (obj && typeof obj === 'object') ? obj : {};
+    } catch(e){ return {}; }
+  }
+  function saveBindings(obj){
+    try { localStorage.setItem(STORAGE_BINDINGS, JSON.stringify(obj)); } catch(e){}
+  }
+  function getBinding(key){
+    if (!key) return null;
+    const b = loadBindings()[key];
+    return (b && typeof b.deviceId === 'string' && typeof b.expiresAt === 'number') ? b : null;
+  }
+  function setBinding(key, deviceId, expiresAt){
+    const all = loadBindings();
+    all[key] = { deviceId, boundAt: Date.now(), expiresAt };
+    saveBindings(all);
+  }
+  function clearBinding(key){
+    const all = loadBindings();
+    if (all[key]) { delete all[key]; saveBindings(all); }
   }
 
-  function _saveUsed(arr) {
-    try { localStorage.setItem("usedKeys", JSON.stringify(arr)); } catch (e) {}
-  }
-
-  function markKeyAsUsed(key){
-    if (!key) return;
-    const used = _loadUsed();
-    if (!used.includes(key)) { used.push(key); _saveUsed(used); }
-  }
-
-  function isKeyUsed(key){
-    if (!key) return false;
-    return _loadUsed().includes(key);
-  }
-
-  function generateUniqueKey(maxAttempts = 100) {
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const k = generateRandomKey();
-      if (!isKeyUsed(k)) { markKeyAsUsed(k); return k; }
-    }
-    const fallback = generateRandomKey();
-    markKeyAsUsed(fallback);
-    return fallback;
-  }
-
-  /* ---- Current key storage (with expiry) ---- */
+  /* ---------- Current key (cache) ---------- */
   function loadCurrent(){
     try {
       const raw = localStorage.getItem(STORAGE_CURRENT);
       if (!raw) return null;
       const obj = JSON.parse(raw);
-      if (!obj || typeof obj.key !== 'string' || typeof obj.expiresAt !== 'number') return null;
+      if (!obj || typeof obj.key !== 'string' || typeof obj.expiresAt !== 'number' || typeof obj.deviceId !== 'string') return null;
       return obj;
     } catch(e){ return null; }
   }
-  function saveCurrent(key, expiresAt){
-    try { localStorage.setItem(STORAGE_CURRENT, JSON.stringify({ key, expiresAt })); } catch(e){}
-  }
-  function clearCurrent(){
-    try { localStorage.removeItem(STORAGE_CURRENT); } catch(e){}
-  }
-
-  function isValidFormat(k) {
-    return typeof k === "string" && k.startsWith(PREFIX) && k.length === (PREFIX.length + RANDOM_LEN);
-  }
+  function saveCurrent(rec){ try { localStorage.setItem(STORAGE_CURRENT, JSON.stringify(rec)); } catch(e){} }
+  function clearCurrent(){ try { localStorage.removeItem(STORAGE_CURRENT); } catch(e){} }
 
   function getParam(name) {
-    try {
-      const u = new URL(window.location.href);
-      return u.searchParams.get(name);
-    } catch (e) {
+    try { const u = new URL(window.location.href); return u.searchParams.get(name); }
+    catch (e) {
       const m = window.location.search.match(new RegExp('[?&]' + name + '=([^&]+)'));
       return m ? decodeURIComponent(m[1]) : null;
     }
   }
-
   function setUrlKey(k){
     try {
       const newUrl = window.location.origin + window.location.pathname + "?ma=" + encodeURIComponent(k);
       history.replaceState({}, "", newUrl);
     } catch(e){}
   }
+  function clearUrlKey(){
+    try {
+      const newUrl = window.location.origin + window.location.pathname;
+      history.replaceState({}, "", newUrl);
+    } catch(e){}
+  }
 
-  /* ---- Resolve key with 1-key limit + 7h expiry ---- */
+  /* ---------- Refs ---------- */
   const keyInput = document.getElementById('keyInput');
   const keyStatusEl = document.getElementById('keyStatus');
   const copyBtn = document.getElementById('copyButton');
   const musicBtnEl = document.getElementById('musicButton');
+  const logoutBtn = document.getElementById('logoutButton');
+  const deviceInfoEl = document.getElementById('deviceInfo');
+
+  const DEVICE_ID = getDeviceId();
+  if (deviceInfoEl) deviceInfoEl.textContent = "Mã máy: " + DEVICE_ID.slice(0,8) + "...";
+
+  let currentRecord = null;
+  let lockedOut = false;
 
   function formatRemaining(ms){
     if (ms <= 0) return "0s";
@@ -186,55 +218,117 @@
     return `${s}s`;
   }
 
-  let currentRecord = null; // {key, expiresAt}
-
+  /* =====================================================
+     CORE: resolve key
+     Ưu tiên:
+     1. URL có ?ma=KEY hợp lệ  -> xử lý theo binding
+     2. Không có ?ma            -> thử khôi phục từ binding còn hạn
+        (nếu trước đó máy đã bind 1 key còn hạn thì dùng lại)
+     3. Không có gì              -> tạo key mới cho máy
+  ===================================================== */
   function resolveKey(){
     const now = Date.now();
     const urlKey = getParam('ma');
     const urlValid = isValidFormat(urlKey);
 
-    // 1) Nếu URL có key hợp lệ -> ưu tiên dùng key này
-    //    (nhưng vẫn phải kiểm tra hạn: nếu localStorage có record cho key này -> dùng hạn đó;
-    //     nếu không có -> coi như key mới, tạo hạn 7h từ bây giờ)
+    /* CASE 1: URL có ?ma hợp lệ */
     if (urlValid) {
-      const stored = loadCurrent();
-      if (stored && stored.key === urlKey) {
-        currentRecord = stored;
-      } else {
-        // key hợp lệ nhưng chưa có record (hoặc record khác) -> tạo record mới
-        currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS };
-        saveCurrent(currentRecord.key, currentRecord.expiresAt);
+      const binding = getBinding(urlKey);
+
+      // 1a) Chưa có binding -> bind máy này
+      if (!binding) {
+        setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
+        currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
+        saveCurrent(currentRecord);
+        lockedOut = false;
+        return;
       }
-      markKeyAsUsed(urlKey);
+
+      // 1b) Binding đúng máy này
+      if (binding.deviceId === DEVICE_ID) {
+        if (binding.expiresAt <= now) {
+          // binding cũ đã hết hạn -> tạo hạn mới cho chính máy này
+          setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
+          currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
+        } else {
+          // còn hạn -> khôi phục lại (kể cả khi currentKey bị xóa)
+          currentRecord = { key: urlKey, expiresAt: binding.expiresAt, deviceId: DEVICE_ID };
+        }
+        saveCurrent(currentRecord);
+        lockedOut = false;
+        return;
+      }
+
+      // 1c) Binding máy khác + còn hạn -> TỪ CHỐI
+      if (binding.deviceId !== DEVICE_ID && binding.expiresAt > now) {
+        lockedOut = true;
+        currentRecord = null;
+        return;
+      }
+
+      // 1d) Binding máy khác NHƯNG đã hết hạn -> cho rebind máy này
+      setBinding(urlKey, DEVICE_ID, now + KEY_TTL_MS);
+      currentRecord = { key: urlKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
+      saveCurrent(currentRecord);
+      lockedOut = false;
       return;
     }
 
-    // 2) URL không có key hợp lệ -> xét record đã lưu
+    /* CASE 2: Không có ?ma -> thử khôi phục từ binding còn hạn của máy này */
+    lockedOut = false;
+
+    // 2a) Có currentRecord còn hạn -> dùng luôn
     const stored = loadCurrent();
-    if (stored) {
-      if (stored.expiresAt > now && isValidFormat(stored.key)) {
-        currentRecord = stored; // còn hạn -> dùng
-      } else {
-        // hết hạn -> xoá & tạo mới
-        clearCurrent();
-        currentRecord = { key: generateUniqueKey(), expiresAt: now + KEY_TTL_MS };
-        saveCurrent(currentRecord.key, currentRecord.expiresAt);
+    if (stored && stored.deviceId === DEVICE_ID && stored.expiresAt > now && isValidFormat(stored.key)) {
+      const b = getBinding(stored.key);
+      // nếu binding của key này cũng thuộc máy này -> OK
+      if (!b || b.deviceId === DEVICE_ID) {
+        currentRecord = stored;
+        setUrlKey(currentRecord.key);
+        return;
       }
-    } else {
-      // chưa có -> tạo mới
-      currentRecord = { key: generateUniqueKey(), expiresAt: now + KEY_TTL_MS };
-      saveCurrent(currentRecord.key, currentRecord.expiresAt);
     }
+
+    // 2b) Không có currentRecord -> tìm trong bindings key nào thuộc máy này còn hạn
+    const all = loadBindings();
+    let foundKey = null, foundExp = 0;
+    for (const k in all) {
+      const b = all[k];
+      if (b && b.deviceId === DEVICE_ID && b.expiresAt > now && isValidFormat(k)) {
+        if (b.expiresAt > foundExp) { foundKey = k; foundExp = b.expiresAt; }
+      }
+    }
+    if (foundKey) {
+      currentRecord = { key: foundKey, expiresAt: foundExp, deviceId: DEVICE_ID };
+      saveCurrent(currentRecord);
+      setUrlKey(currentRecord.key);
+      return;
+    }
+
+    // 2c) Không có gì -> tạo key mới cho máy
+    const newKey = generateRandomKey();
+    currentRecord = { key: newKey, expiresAt: now + KEY_TTL_MS, deviceId: DEVICE_ID };
+    saveCurrent(currentRecord);
+    setBinding(newKey, DEVICE_ID, currentRecord.expiresAt);
     setUrlKey(currentRecord.key);
   }
 
   function updateKeyStatus(){
+    if (lockedOut) {
+      keyStatusEl.className = "status locked";
+      keyStatusEl.textContent = "⛔ Key này đã được kích hoạt trên máy khác!";
+      if (keyInput) keyInput.value = "";
+      if (copyBtn) copyBtn.disabled = true;
+      if (musicBtnEl) musicBtnEl.disabled = true;
+      return;
+    }
     if (!currentRecord || !keyStatusEl) return;
     const now = Date.now();
     const remain = currentRecord.expiresAt - now;
     if (remain > 0) {
       keyStatusEl.className = "status ok";
       keyStatusEl.textContent = "✅ Key còn hạn: " + formatRemaining(remain);
+      if (keyInput) keyInput.value = currentRecord.key;
       if (copyBtn) copyBtn.disabled = false;
       if (musicBtnEl) musicBtnEl.disabled = false;
     } else {
@@ -242,24 +336,22 @@
       keyStatusEl.textContent = "⛔ Key đã hết hạn (đang tạo key mới...)";
       if (copyBtn) copyBtn.disabled = true;
       if (musicBtnEl) musicBtnEl.disabled = true;
-      // Tự động gia hạn: tạo key mới và reset
       setTimeout(function(){
+        if (currentRecord && currentRecord.key) clearBinding(currentRecord.key);
         clearCurrent();
+        clearUrlKey();
         resolveKey();
-        if (keyInput) keyInput.value = currentRecord.key;
         updateKeyStatus();
       }, 800);
     }
   }
 
   resolveKey();
-  if (keyInput) keyInput.value = currentRecord.key;
+  if (!lockedOut && currentRecord && keyInput) keyInput.value = currentRecord.key;
   updateKeyStatus();
-
-  // Cập nhật status mỗi giây
   setInterval(updateKeyStatus, 1000);
 
-  // ---- Copy ----
+  /* ---------- Copy + Auto-play ---------- */
   function fallbackCopy(text) {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -272,7 +364,6 @@
     catch(e) { prompt("Copy the key manually:", text); }
     document.body.removeChild(ta);
   }
-
   function copyText(t){
     if (!t) return Promise.resolve();
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -282,41 +373,84 @@
 
   if (copyBtn) {
     copyBtn.addEventListener('click', async function(){
-      // Nếu hết hạn -> chặn
+      if (lockedOut) { alert("Key thuộc máy khác, không thể copy!"); return; }
       if (currentRecord && currentRecord.expiresAt <= Date.now()) {
         alert("Key đã hết hạn, không thể copy!");
         return;
       }
       await copyText(currentRecord.key);
+
       const originalText = copyBtn.textContent;
       copyBtn.textContent = '✅ Đã copy!';
       setTimeout(()=> copyBtn.textContent = originalText, 1800);
+
+      try {
+        if (typeof window.ensureMusicPlaying === 'function') {
+          window.ensureMusicPlaying();
+        } else if (typeof ytPlayer !== 'undefined' && ytPlayerReady) {
+          ytPlayer.playVideo();
+          if (typeof musicButtonUpdateState === 'function') musicButtonUpdateState(true);
+        } else {
+          if (typeof initYouTubePlayer === 'function') initYouTubePlayer();
+          window.playWhenReady = true;
+          if (typeof musicButtonUpdateState === 'function') musicButtonUpdateState(true, '...Loading');
+        }
+      } catch(e) {}
     });
   }
 
-  // Expose helpers
+  /* ---------- Đăng xuất (GIỮ deviceId + bindings) ---------- */
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', function(){
+      if (!confirm("Đăng xuất khỏi key hiện tại?\nThiết bị này vẫn được giữ để đăng nhập lại sau.")) return;
+
+      // Xóa currentKey (cache) nhưng KHÔNG xóa binding & deviceId
+      clearCurrent();
+
+      // Bỏ ?ma trên URL để không tự bind lại ngay
+      clearUrlKey();
+
+      lockedOut = false;
+      currentRecord = null;
+
+      if (keyInput) keyInput.value = "";
+      keyStatusEl.className = "status warn";
+      keyStatusEl.textContent = "🚪 Đã đăng xuất. Mở lại link ?ma=KEY để đăng nhập.";
+      if (copyBtn) copyBtn.disabled = true;
+      if (musicBtnEl) musicBtnEl.disabled = true;
+
+      // Dừng nhạc nếu đang phát
+      try {
+        if (typeof ytPlayer !== 'undefined' && ytPlayerReady) ytPlayer.pauseVideo();
+        if (typeof musicButtonUpdateState === 'function') musicButtonUpdateState(false);
+      } catch(e){}
+    });
+  }
+
+  /* ---------- Utils ---------- */
   window.__KEY_UTILS = {
     generateRandomKey,
-    generateUniqueKey,
-    markKeyAsUsed,
-    isKeyUsed,
+    isValidFormat,
     getCurrent: () => currentRecord,
-    isExpired: () => !currentRecord || currentRecord.expiresAt <= Date.now(),
-    getRemainingMs: () => currentRecord ? (currentRecord.expiresAt - Date.now()) : 0
+    getDeviceId: () => DEVICE_ID,
+    isExpired: () => lockedOut || !currentRecord || currentRecord.expiresAt <= Date.now(),
+    isLocked: () => lockedOut,
+    getRemainingMs: () => currentRecord ? (currentRecord.expiresAt - Date.now()) : 0,
+    getBinding,
+    loadBindings
   };
 
-  // Compat cho code cũ (nếu còn gọi)
   window.handleQueryParams = function(){
     const params = new URLSearchParams(window.location.search);
     const getkey = params.get('getkey');
     if (getkey === '1') {
-      // không cho tạo mới nếu key còn hạn
-      if (currentRecord && currentRecord.expiresAt > Date.now()) {
-        // giữ nguyên key hiện tại
-      } else {
+      if (lockedOut) return;
+      if (currentRecord && currentRecord.expiresAt > Date.now()) { /* giữ nguyên */ }
+      else {
+        if (currentRecord && currentRecord.key) clearBinding(currentRecord.key);
         clearCurrent();
+        clearUrlKey();
         resolveKey();
-        if (keyInput) keyInput.value = currentRecord.key;
         updateKeyStatus();
       }
     }
@@ -344,7 +478,7 @@ let ytPlayer;
 let ytPlayerReady = false;
 let ytPlayerInitializing = false;
 let playWhenReady = false;
-const YT_VIDEO_ID = 'UKox4YEvLpg';
+const YT_VIDEO_ID = 'aEHmQYHE4PM';
 
 function initYouTubePlayer(){
     if (ytPlayerInitializing || (typeof YT !== 'undefined' && ytPlayer)) return;
@@ -384,9 +518,8 @@ function onYouTubeIframeAPIReady(){
 
 const musicBtn = document.getElementById('musicButton');
 musicBtn.addEventListener('click', function(){
-    // chặn nếu key hết hạn
     if (window.__KEY_UTILS && window.__KEY_UTILS.isExpired()) {
-        alert("Key đã hết hạn, không thể phát nhạc!");
+        alert("Key đã hết hạn hoặc bị khóa, không thể phát nhạc!");
         return;
     }
     toggleMusic();
@@ -403,6 +536,21 @@ function toggleMusic(){
         musicButtonUpdateState(true, '...Loading');
     }
 }
+
+function ensureMusicPlaying(){
+    if (typeof ytPlayer !== 'undefined' && ytPlayerReady) {
+        const st = ytPlayer.getPlayerState();
+        if (st !== 1) {
+            ytPlayer.playVideo();
+            musicButtonUpdateState(true);
+        }
+    } else {
+        initYouTubePlayer();
+        playWhenReady = true;
+        musicButtonUpdateState(true, '...Loading');
+    }
+}
+window.ensureMusicPlaying = ensureMusicPlaying;
 
 function musicButtonUpdateState(isPlaying, overrideText){
     if (overrideText) { musicBtn.textContent = '⏳ ' + overrideText; return; }
